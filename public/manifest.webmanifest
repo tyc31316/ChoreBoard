@@ -1,0 +1,10 @@
+{
+  "name": "歐拉做家事", "short_name": "歐拉做家事", "description": "全家一起看今天還有什麼家事，各自認領。",
+  "lang": "zh-Hant", "id": "./", "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#fdf7ea", "theme_color": "#fbe9bd",
+  "icons": [
+    { "src": "icons/dog-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/dog-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/dog-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

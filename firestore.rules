@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 家庭代碼就是鑰匙：知道 12 碼代碼才讀得到，而且不能列出所有家庭
+    match /families/{code} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null && code.size() == 12
+        && request.resource.data.name is string && request.resource.data.name.size() <= 20;
+      match /{col}/{id} {
+        allow read, write: if request.auth != null && col in ['members', 'chores', 'entries'];
+      }
+    }
+  }
+}
