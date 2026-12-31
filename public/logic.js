@@ -6,6 +6,7 @@ export const weekStart = (d = new Date()) =>
   dateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)));
 export const monthStart = (d = new Date()) => dateKey(new Date(d.getFullYear(), d.getMonth(), 1));
 export const addMonths = (key, n) => { const d = parseKey(key); return dateKey(new Date(d.getFullYear(), d.getMonth() + n, 1)); };
+export const tomorrowOf = key => addDays(key, 1);
 export const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 864e5);
 
 // 每月家事：該月沒有那一天（例如 31 日）就排在月底
@@ -22,7 +23,7 @@ export const doneBysOf = e => e?.doneBys ?? (e?.doneBy ? [e.doneBy] : []);
 export const currentAssignees = (chore, entry) => assigneesOf(entry || chore);
 
 const addDays = (key, n) => { const d = parseKey(key); return dateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
-const isOn = (c, key) => c.repeat === 'daily' || (c.repeat === 'weekly' ? (c.days || []).includes(parseKey(key).getDay())
+export const isOn = (c, key) => c.repeat === 'daily' || (c.repeat === 'weekly' ? (c.days || []).includes(parseKey(key).getDay())
   : c.repeat === 'monthly' ? isMonthDay(c.monthDay, key) : c.date === key);
 // 新增或改過時間的家事從那天起算，之前的日子不算漏做
 const startOf = c => c.since || (c.createdAt ? dateKey(new Date(c.createdAt)) : '');
@@ -43,19 +44,22 @@ export function nextOcc(c, today) {
 
 const item = (chore, occ, entry, members, today) => {
   const done = !!entry?.done;
+  const snoozed = !done && entry?.snoozed === today; // 只管當天，隔天自動回來
+  const skipped = !done && !!entry?.skipped;
   return {
     chore, occ, eid: entryId(chore, occ), done, doneBys: doneBysOf(entry),
     assignees: currentAssignees(chore, entry).filter(id => members[id]), // 成員被移除後，家事回到待認領
     early: occ > today,
-    snoozed: !done && entry?.snoozed === today, // 只管當天，隔天自動回來
+    snoozed, skipped, off: snoozed || skipped, // off：今天不用做
     overdue: done ? 0 : Math.max(0, daysBetween(occ, today)),
   };
 };
 
+// 做完或跳過的留到當天結束，才能復原
 export function todayItems(chores, entries, members, today) {
   return Object.values(chores).flatMap(chore => {
     const out = [], cur = currentOcc(chore, today), next = nextOcc(chore, today);
-    const add = (occ, e) => { if (!e?.skipped && (!e?.done || e.date === today)) out.push(item(chore, occ, e, members, today)); };
+    const add = (occ, e) => { if (!(e?.skipped || e?.done) || e.date === today) out.push(item(chore, occ, e, members, today)); };
     if (cur) add(cur, entries[entryId(chore, cur)]);
     if (next && entries[entryId(chore, next)]?.early) add(next, entries[entryId(chore, next)]);
     return out;
@@ -76,18 +80,34 @@ export function upcoming(chores, entries, members, today) {
 export function dayItems(chores, entries, members, key, today) {
   if (key < today) return Object.values(entries).filter(e => e.done && e.date === key)
     .sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0))
-    .map(e => ({ chore: chores[e.choreId] || { id: e.choreId, title: '已刪除的家事' }, done: true, doneBys: doneBysOf(e), assignees: assigneesOf(e), overdue: 0 }));
+    .map(e => ({ eid: e.id, chore: chores[e.choreId] || { id: e.choreId, title: '已刪除的家事' }, done: true, doneBys: doneBysOf(e), assignees: assigneesOf(e), overdue: 0 }));
   if (key === today) return todayItems(chores, entries, members, today);
+  // 今天延後的家事，明天會再出現（明天本來就有排的不重複列）
+  const moved = key !== tomorrowOf(today) ? [] : todayItems(chores, entries, members, today)
+    .filter(i => i.snoozed && !i.skipped && !isOn(i.chore, key)).map(i => item(i.chore, i.occ, entries[i.eid], members, key));
   return Object.values(chores).filter(c => isOn(c, key)).map(c => [c, entries[entryId(c, key)]])
-    .filter(([, e]) => !e?.done && !e?.early).map(([c, e]) => item(c, key, e, members, key))
+    .filter(([, e]) => !e?.done && !e?.early && !e?.skipped).map(([c, e]) => item(c, key, e, members, key)).concat(moved)
     .sort((a, b) => (a.chore.createdAt || 0) - (b.chore.createdAt || 0));
 }
 
-export function weekCounts(entries, since) {
-  const n = {};
-  for (const e of Object.values(entries)) if (e.done && e.date >= since) for (const id of doneBysOf(e)) n[id] = (n[id] || 0) + 1; // 一起做的每人各算一件
-  return n;
+/* ---------- 紀錄 ---------- */
+// 完成的紀錄，日期從 from（含）到 until（不含）
+const doneIn = (entries, from, until = '9999') => Object.values(entries).filter(e => e.done && e.date >= from && e.date < until);
+const tally = keys => { const n = {}; for (const k of keys) n[k] = (n[k] || 0) + 1; return n; };
+// 每位家人做了幾件；一起做的每人各算一件
+export const memberCounts = (entries, from, until) => tally(doneIn(entries, from, until).flatMap(doneBysOf));
+// 某位家人每項家事各做了幾次，多的在前：[[choreId, 次數], …]
+export const choreCounts = (entries, member, from, until) =>
+  Object.entries(tally(doneIn(entries, from, until).filter(e => doneBysOf(e).includes(member)).map(e => e.choreId))).sort((a, b) => b[1] - a[1]);
+// 某項家事：上次完成的紀錄、這週和這個月各做了幾次（一起做算一次）
+export function choreStats(entries, choreId, today) {
+  const list = Object.values(entries).filter(e => e.done && e.choreId === choreId)
+    .sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.doneAt || 0) - (a.doneAt || 0));
+  const d = parseKey(today), since = k => list.filter(e => e.date >= k).length;
+  return { last: list[0] || null, week: since(weekStart(d)), month: since(monthStart(d)) };
 }
+export const FREQ = [['daily', '每天'], ['weekly', '每週'], ['monthly', '每月'], ['once', '只有一次']];
+export const byFreq = chores => FREQ.map(([k, t]) => [t, chores.filter(c => c.repeat === k)]).filter(([, l]) => l.length);
 
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const newCode = () => {

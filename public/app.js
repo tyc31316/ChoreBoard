@@ -1,5 +1,5 @@
 import { createStore, shared, entry } from './store.js';
-import { assigneesOf, dateKey, parseKey, weekStart, monthStart, addMonths, todayItems, upcoming, dayItems, weekCounts, cleanCode, showCode } from './logic.js';
+import { assigneesOf, dateKey, parseKey, weekStart, monthStart, addMonths, todayItems, upcoming, dayItems, daysBetween, memberCounts, choreCounts, choreStats, byFreq, doneBysOf, isOn, tomorrowOf, newCode, cleanCode, showCode } from './logic.js';
 
 const $ = s => document.querySelector(s);
 const root = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
@@ -19,18 +19,25 @@ const PRESETS = [
 // 試用與共用模式分開記，避免拿試用的代碼去連雲端
 const SESSION = shared ? 'chores.session.cloud' : 'chores.session';
 const saved = JSON.parse(localStorage.getItem(SESSION) || '{}');
-const S = { code: saved.code || null, me: saved.me || null, tab: 'today', data: null, month: monthStart(), sel: dateKey() };
+const S = { code: saved.code || null, me: saved.me || null, tab: 'today', data: null, month: monthStart(), sel: dateKey(), period: 0, who: null, set: 'chores' };
 let store, unsub, joinCode = cleanCode(location.hash.startsWith('#join=') ? location.hash : '');
 
 const persist = () => localStorage.setItem(SESSION, JSON.stringify({ code: S.code, me: S.me }));
 let toastTimer;
 function toast(msg) {
-  toastEl.textContent = msg; toastEl.classList.add('on');
+  toastEl.textContent = msg;
+  (sheet.open ? sheet : document.body).append(toastEl); // 彈出視窗會蓋住外面的東西
+  toastEl.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 3200);
 }
 const fail = e => { console.error(e); toast(navigator.onLine ? '沒有存成功，請再試一次' : '目前離線，連線後再試一次'); };
 // 離線時寫入會先排隊，不等伺服器回應
 const write = p => { p.catch(fail); };
+// 改資料並顯示提示。list：[集合, id, 新內容（null 是刪除）]
+function change(msg, list) {
+  toast(msg);
+  return Promise.all(list.map(([col, id, data]) => data ? store.save(S.code, col, id, data) : store.remove(S.code, col, id)));
+}
 
 function enter(code) {
   S.code = code; S.data = null; persist(); unsub?.();
@@ -39,8 +46,10 @@ function enter(code) {
 }
 
 /* ---------- 畫面 ---------- */
+// 大頭貼存成小張的 data URL，跟家人資料放一起；沒有就用名字的第一個字
+const photoOf = m => /^data:image\/(jpeg|png|webp);base64,/.test(m.photo || '') ? m.photo : '';
 const magnet = (m, cls = '') => m
-  ? `<span class="magnet ${cls}" style="--c:${soft(m.color)}" aria-hidden="true">${esc([...m.name][0])}</span>`
+  ? `<span class="magnet ${cls} ${photoOf(m) ? 'pic' : ''}" style="--c:${soft(m.color)}" aria-hidden="true">${photoOf(m) ? `<img src="${esc(photoOf(m))}" alt="">` : esc([...(m.name || '')][0])}</span>`
   : `<span class="magnet empty ${cls}" aria-hidden="true"></span>`;
 // 一群人：頭像疊在一起，名字用頓號連起來
 const known = ids => ids.map(id => S.data.members[id]).filter(Boolean);
@@ -93,18 +102,25 @@ const GEAR = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke
 function main() {
   const { family, members, chores, entries } = S.data, now = new Date();
   const items = todayItems(chores, entries, members, dateKey(now));
-  const active = items.filter(i => !i.snoozed), left = active.filter(i => !i.done).length;
+  const active = items.filter(i => !i.off), left = active.filter(i => !i.done).length;
   const line = !items.length ? '今天沒有排家事' : left ? `今天還剩 <b>${left}</b> 件` : active.length ? '今天的家事都做完了' : '今天先休息';
-  const tabs = [['today', '今天'], ['calendar', '日曆'], ['family', '家人']];
+  const tabs = [['today', '今天'], ['calendar', '日曆'], ['records', '紀錄']];
   return `<header><div><p class="sub">${esc(family.name)}・${now.getMonth() + 1}月${now.getDate()}日 星期${DAYS[now.getDay()]}</p>
     <h1>${line}</h1></div>
-    <div class="tools">${S.tab === 'today' ? `<button class="gear" data-act="tab" data-id="chores" aria-label="管理家事清單">${GEAR}</button>` : ''}
-    <button class="me" data-act="switchMe" data-id="" aria-label="目前是${esc(members[S.me].name)}，切換身分">${magnet(members[S.me], 'big')}</button></div></header>
+    <div class="tools"><button class="gear" data-act="tab" data-id="settings" aria-label="設定" ${S.tab === 'settings' ? 'aria-current="page"' : ''}>${GEAR}</button>
+    <button class="me" data-act="editMember" data-id="${esc(S.me)}" aria-label="編輯${esc(members[S.me].name)}的資料">${magnet(members[S.me], 'big')}</button></div></header>
   ${active.length ? `<div class="bar" aria-hidden="true">${active.map(i => `<i class="${i.done ? 'd' : i.assignees.length ? 'c' : ''}"></i>`).join('')}</div>` : ''}
   ${shared ? '' : `<p class="note">試用模式：資料只在這台裝置，家人還看不到。</p>`}
-  <main>${S.tab === 'today' ? today(items) : S.tab === 'calendar' ? calendar() : S.tab === 'chores' ? choreList() : familyTab()}</main>
-  <nav>${tabs.map(([k, t]) => `<button data-act="tab" data-id="${k}" ${(S.tab === 'chores' ? 'today' : S.tab) === k ? 'aria-current="page"' : ''}>${t}</button>`).join('')}</nav>`;
+  <main>${S.tab === 'today' ? today(items) : S.tab === 'calendar' ? calendar() : S.tab === 'settings' ? settings() : records()}</main>
+  <nav>${tabs.map(([k, t]) => `<button data-act="tab" data-id="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${t}</button>`).join('')}</nav>`;
 }
+
+// 家事欄的頭像與文字；給了 act 就整欄都能點
+const face = (act, id, ids, title, meta) => {
+  const body = `${magnets(ids)}<span class="t"><strong>${esc(title)}</strong>${meta ? `<small>${meta}</small>` : ''}</span>`;
+  return act ? `<button class="face" data-act="${act}" data-id="${esc(id)}" aria-haspopup="dialog">${body}</button>` : `<div class="face">${body}</div>`;
+};
+const offText = i => i.skipped ? '已跳過' : i.snoozed ? '延到明天' : '';
 
 function today(items) {
   if (!Object.keys(S.data.chores).length) return `<section class="blank"><h2>還沒有家事</h2><p>先從常見的家事挑幾樣，或自己新增。</p>
@@ -112,24 +128,24 @@ function today(items) {
   const { members } = S.data;
   const card = i => {
     const id = i.eid, ids = i.done ? i.doneBys : i.assignees, who = names(ids), mine = i.assignees.includes(S.me);
-    const meta = [i.overdue ? `<span class="late">晚了 ${i.overdue} 天</span>` : '', i.early ? `提前做，原定 ${md(i.occ)}` : '',
+    const meta = [offText(i), i.overdue ? `<span class="late">晚了 ${i.overdue} 天</span>` : '', i.early ? `提前做，原定 ${md(i.occ)}` : '',
       who ? who + (i.done ? '完成' : '') : i.done ? '已完成' : ''].filter(Boolean).join('・');
     const acts = i.done ? btn('undo', '復原', id, 'quiet')
-      : i.snoozed ? btn('unsnooze', '還是要做', id)
+      : i.off ? btn('restore', '改回今天做', id)
       : i.early ? btn('unearly', '不提前', id, 'quiet') + btn('done', '完成', id, mine ? 'primary' : '')
-      : `<button class="btn quiet moon" data-act="snooze" data-id="${esc(id)}" aria-label="今天不做「${esc(i.chore.title)}」">${MOON}</button>` + (
+      : `<button class="btn quiet moon" data-act="defer" data-id="${esc(id)}" aria-label="跳過或延後「${esc(i.chore.title)}」">${MOON}</button>` + (
         !i.assignees.length ? btn('assign', '指派', id) + btn('claim', '我來做', id, 'primary')
-        : btn('assign', '換人', id, 'quiet') + btn('done', '完成', id, mine ? 'primary' : ''));
-    return `<li class="card ${i.done ? 'done' : ''}">${magnets(ids)}<div class="t"><strong>${esc(i.chore.title)}</strong>${meta ? `<small>${meta}</small>` : ''}${i.overdue ? `<button class="skip" data-act="skip" data-id="${esc(id)}">跳過這次</button>` : ''}</div><div class="acts">${acts}</div></li>`;
+        : btn('done', '完成', id, mine ? 'primary' : ''));
+    return `<li class="card ${i.done ? 'done' : ''}">${face(i.done ? 'doers' : i.off ? '' : 'assign', id, ids, i.chore.title, meta)}<div class="acts">${acts}</div></li>`;
   };
   const col = (title, list, empty, extra = '') => `<section class="col"><h2>${title}<span>${list.length}</span></h2>
     ${list.length ? `<ul>${list.map(card).join('')}</ul>` : `<p class="empty-col">${empty}</p>`}${extra}</section>`;
-  const open = items.filter(i => !i.done && !i.snoozed), snoozed = items.filter(i => i.snoozed), claimed = open.filter(i => i.assignees.length);
+  const open = items.filter(i => !i.done && !i.off), off = items.filter(i => i.off), claimed = open.filter(i => i.assignees.length);
   claimed.sort((a, b) => b.assignees.includes(S.me) - a.assignees.includes(S.me));
   return `<div class="board">${col('還沒人做', open.filter(i => !i.assignees.length), claimed.length ? '都有人認領了' : '沒有要做的家事', upcoming(S.data.chores, S.data.entries, members, dateKey()).length ? `<div class="row">${btn('early', '提前做之後的家事')}</div>` : '')}
     ${col('已認領', claimed, '還沒有人認領')}
     ${col('做完了', items.filter(i => i.done), '完成的家事會出現在這裡')}
-    ${snoozed.length ? col('今天不做', snoozed, '') : ''}</div>`;
+    ${off.length ? col('今天不做', off, '') : ''}</div>`;
 }
 
 function calendar() {
@@ -151,27 +167,74 @@ function calendar() {
   <section><h2 class="h">${d.getMonth() + 1}月${d.getDate()}日 星期${DAYS[d.getDay()]}${S.sel === today ? '（今天）' : ''}</h2>
     ${list.length ? `<ul class="list">${list.map(i => {
       const ids = i.done ? i.doneBys : i.assignees, who = names(ids);
-      const meta = [i.overdue ? `<span class="late">晚了 ${i.overdue} 天</span>` : '', i.snoozed ? '今天不做' : '', i.early ? `提前做，原定 ${md(i.occ)}` : '', i.done ? (who || '已') + '完成' : who || '開放認領'].filter(Boolean).join('・');
-      return `<li class="card ${i.done ? 'done' : ''}">${magnets(ids)}<div class="t"><strong>${esc(i.chore.title)}</strong><small>${meta}</small></div></li>`;
+      const meta = [i.overdue ? `<span class="late">晚了 ${i.overdue} 天</span>` : '', offText(i), i.early ? `提前做，原定 ${md(i.occ)}` : '', i.done ? (who || '已') + '完成' : who || '開放認領'].filter(Boolean).join('・');
+      return `<li class="card ${i.done ? 'done' : ''}">${face(i.done ? 'doers' : '', i.eid, ids, i.chore.title, meta)}</li>`;
     }).join('')}</ul>` : `<p class="empty-col">${past ? '這天沒有完成的家事' : '這天沒有排家事'}</p>`}</section></div>`;
 }
 
+/* ---------- 紀錄 ---------- */
+// S.period：'week' 或往前幾個月（0、-1、-2）。資料只載入到兩個月前
+const range = p => p === 'week' ? [weekStart()] : [addMonths(monthStart(), Number(p)), addMonths(monthStart(), Number(p) + 1)];
+const monthName = n => `${parseKey(addMonths(monthStart(), n)).getMonth() + 1}月`;
+const periodName = p => p === 'week' ? '這週' : Number(p) === 0 ? '這個月' : monthName(Number(p));
+const seg = (act, now, opts, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([k, t]) => `<button data-act="${act}" data-id="${k}" aria-pressed="${String(k) === String(now)}">${t}</button>`).join('')}</div>`;
+const CROWN = `<svg class="crown" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>`;
+
+function records() {
+  const { members, chores, entries } = S.data, now = S.period === 'week' || Number(S.period) === 0;
+  const n = memberCounts(entries, ...range(S.period)), score = id => n[id] || 0;
+  const rank = Object.values(members).sort((a, b) => score(b.id) - score(a.id)), top = score(rank[0].id);
+  const first = rank.filter(m => top && score(m.id) === top), second = rank.find(m => score(m.id) < top);
+  const who = names(first.map(m => m.id)), gap = top - score(S.me);
+  const line = !top ? (now ? '還沒有人得分，第一件等你來做' : '這段時間沒有紀錄')
+    : first.length > 1 ? `${who}並列第一`
+    : now ? `${who}領先${second ? ` ${top - score(second.id)} 件` : '中'}` : `${who}是${periodName(S.period)}冠軍`;
+  const chase = now && top && gap ? `你再做 ${gap} 件就追上了` : '';
+  const race = rank.map(m => `<button class="racer" data-act="who" data-id="${esc(m.id)}" aria-pressed="${m.id === S.who}" aria-label="${esc(m.name)}，${score(m.id)} 件，看詳細成績">
+    <span class="track">${top && score(m.id) === top ? CROWN : ''}<b>${score(m.id)}</b><i style="--c:${soft(m.color)};height:${top ? score(m.id) / top * 110 : 0}px"></i></span>${magnet(m)}<span class="nm">${esc(m.name)}</span></button>`).join('');
+
+  const p = members[S.who] || members[S.me], mine = choreCounts(entries, p.id, ...range(S.period)), most = mine[0]?.[1];
+  const place = rank.findIndex(m => score(m.id) === score(p.id)) + 1;
+  const months = [-2, -1, 0].map(k => `<div><b>${memberCounts(entries, ...range(k))[p.id] || 0}</b><span>${k ? monthName(k) : '這個月'}</span></div>`).join('');
+  const bars = mine.map(([id, c]) => `<li><span>${esc(chores[id]?.title || '已刪除的家事')}</span><span class="n">${c} 次</span>
+    <span class="meter"><i style="width:${c / most * 100}%;background:${soft(p.color)}"></i></span></li>`).join('');
+
+  // 一次性的家事，做完或跳過後只留到月底
+  const list = Object.values(chores).filter(c => { const e = entries[c.id]; return c.repeat !== 'once' || !(e?.done || e?.skipped) || e.date >= monthStart(); })
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const stat = c => {
+    const s = choreStats(entries, c.id, dateKey()), d = s.last && daysBetween(s.last.date, dateKey());
+    const by = s.last ? names(doneBysOf(s.last)) : '';
+    return `<li class="card stat"><span class="t"><strong>${esc(c.title)}</strong><small>${s.last ? `上次 ${md(s.last.date)}（${d ? d === 1 ? '昨天' : `${d} 天前` : '今天'}）${by ? '・' + by : ''}` : '最近還沒有人做過'}</small></span>
+      <span class="num"><b>${s.week}</b>這週</span><span class="num"><b>${s.month}</b>這個月</span></li>`;
+  };
+  return `<div class="cal"><div><section><h2 class="h">家事競賽</h2>
+    ${seg('period', S.period, [['week', '這週'], [0, '這個月'], [-1, monthName(-1)], [-2, monthName(-2)]], '統計期間')}
+    <p class="lead" aria-live="polite"><strong>${line}</strong>${chase ? `<span>${chase}</span>` : ''}</p>
+    <div class="race">${race}</div><p class="hint">完成一件得一分，一起做的每人各得一分。點家人看詳細成績。</p></section>
+  <section class="panel"><div class="who">${magnet(p, 'big')}<div><h2>${esc(p.name)}的成績</h2><p class="sub">${periodName(S.period)} ${score(p.id)} 件${score(p.id) ? `・第 ${place} 名` : ''}</p></div></div>
+    <div class="months">${months}</div>
+    <h3>${periodName(S.period)}做了哪些家事</h3>${bars ? `<ul class="tally">${bars}</ul>` : '<p class="hint">還沒有完成的家事</p>'}</section></div>
+  <section><h2 class="h">每項家事</h2>${list.length ? byFreq(list).map(([t, l]) => `<h3>${t}</h3><ul class="list">${l.map(stat).join('')}</ul>`).join('') : '<p class="empty-col">還沒有家事</p>'}</section></div>`;
+}
+
+/* ---------- 設定 ---------- */
+const settings = () => `<div class="cal-head"><h2>設定</h2>${btn('tab', '回到今天', 'today', 'quiet')}</div>
+  ${seg('setTab', S.set, [['chores', '家事設定'], ['family', '家人設定']], '設定項目')}${S.set === 'chores' ? choreList() : familyTab()}`;
+
 function choreList() {
-  const { members, entries } = S.data;
+  const { entries } = S.data;
   const list = Object.values(S.data.chores).filter(c => !(c.repeat === 'once' && (entries[c.id]?.done || entries[c.id]?.skipped)))
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-  return `<div class="cal-head"><h2>家事清單</h2>${btn('tab', '回到今天', 'today', 'quiet')}</div>
-  <div class="row">${btn('editChore', '新增家事', '', 'primary')}${btn('presets', '挑選常見家事')}</div>
-  <ul class="list">${list.map(c => `<li><button class="line" data-act="editChore" data-id="${esc(c.id)}">${magnets(assigneesOf(c))}
-    <span class="t"><strong>${esc(c.title)}</strong><small>${repeatText(c)}・${names(assigneesOf(c)) ? `固定由${names(assigneesOf(c))}做` : '開放認領'}</small></span><span class="edit">編輯</span></button></li>`).join('')}</ul>`;
+  const row = c => `<li><button class="line" data-act="editChore" data-id="${esc(c.id)}">${magnets(assigneesOf(c))}
+    <span class="t"><strong>${esc(c.title)}</strong><small>${c.repeat === 'daily' ? '' : repeatText(c) + '・'}${names(assigneesOf(c)) ? `固定由${names(assigneesOf(c))}做` : '開放認領'}</small></span><span class="edit">編輯</span></button></li>`;
+  return `<div class="row">${btn('editChore', '新增家事', '', 'primary')}${btn('presets', '挑選常見家事')}</div>
+  ${byFreq(list).map(([t, l]) => `<section class="freq"><h2 class="h">${t}<span>${l.length}</span></h2><ul class="list">${l.map(row).join('')}</ul></section>`).join('')}`;
 }
 
 function familyTab() {
-  const { members, entries } = S.data, n = weekCounts(entries, weekStart()), max = Math.max(1, ...Object.values(n));
-  return `<section><h2 class="h">這週完成</h2><ul class="list">${Object.values(members).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0)).map(m => `<li>
-    <button class="line" data-act="editMember" data-id="${esc(m.id)}">${magnet(m)}<span class="t"><strong>${esc(m.name)}${m.id === S.me ? '（我）' : ''}</strong>
-    <span class="meter"><i style="width:${(n[m.id] || 0) / max * 100}%"></i></span></span><span class="n">${n[m.id] || 0} 件</span></button></li>`).join('')}</ul>
-    <div class="row">${btn('editMember', '新增家人')}</div></section>
+  return `<section><div class="row">${btn('editMember', '新增家人', '', 'primary')}</div><ul class="list">${Object.values(S.data.members).map(m => `<li>
+    <button class="line" data-act="editMember" data-id="${esc(m.id)}">${magnet(m)}<span class="t"><strong>${esc(m.name)}${m.id === S.me ? '（我）' : ''}</strong></span><span class="edit">編輯</span></button></li>`).join('')}</ul></section>
   <section><h2 class="h">邀請家人</h2><p class="code">${showCode(S.code)}</p>
     <p class="hint">${shared ? '請家人先打開這個網站、加入主畫面，再從主畫面打開並輸入代碼。知道代碼的人都能查看和修改，只傳給家人就好。' : '試用模式下，家人的裝置無法用這個代碼加入。完成 Firebase 設定後才能共用。'}</p>
     <div class="row">${shared ? btn('invite', '傳送邀請', '', 'primary') : ''}${btn('leave', '離開這個看板', '', 'quiet')}</div></section>`;
@@ -202,18 +265,96 @@ function memberSheet(id, asMe) {
   const used = Object.values(S.data.members).map(m => m.color);
   const m = S.data.members[id] || { color: COLORS.find(c => !used.includes(c)) || COLORS[0] };
   open(id ? '編輯家人' : asMe ? '新增我自己' : '新增家人', `<form data-form="member" data-id="${esc(id)}" data-me="${asMe ? 1 : ''}">
+    <div class="photo"><span class="face-now">${magnet(m, 'huge')}</span><div><label class="btn pick">${photoOf(m) ? '換一張照片' : '上傳大頭貼'}<input type="file" accept="image/*" data-photo></label>
+      <button type="button" class="btn quiet" data-act="noPhoto" ${photoOf(m) ? '' : 'hidden'}>移除照片</button></div><input type="hidden" name="photo" value="${esc(photoOf(m))}"></div>
+    <div class="crop" hidden><div class="stage"><canvas width="480" height="480" tabindex="0" role="img" aria-label="裁切範圍，用方向鍵移動照片"></canvas></div>
+      <label>縮放<input type="range" data-zoom min="1" max="${MAXZ}" step="0.01" value="1"></label>
+      <p class="hint">拖曳照片調整位置，用雙指或拉桿放大。</p></div>
     <label>名字<input name="name" required maxlength="12" value="${esc(m.name)}" placeholder="例如：媽媽"></label>
     <fieldset><legend>顏色</legend><div class="chips">${COLORS.map((c, i) => `<label class="swatch" style="--c:${soft(c)}"><input type="radio" name="color" value="${c}" aria-label="顏色 ${i + 1}" ${c === m.color ? 'checked' : ''}><span></span></label>`).join('')}</div></fieldset>
     <div class="row"><button class="btn primary">儲存</button>${id && id !== S.me ? `<button type="button" class="btn danger" data-act="delMember" data-id="${esc(id)}">移除家人</button>` : ''}</div></form>`);
+  crop = null; bindStage(sheet.querySelector('form'));
 }
+
+const previewFace = form => {
+  const f = new FormData(form), m = { name: f.get('name').trim(), color: f.get('color'), photo: f.get('photo') };
+  form.querySelector('.face-now').innerHTML = magnet(m, 'huge');
+  form.querySelector('.pick').firstChild.data = m.photo ? '換一張照片' : '上傳大頭貼';
+  form.querySelector('[data-act=noPhoto]').hidden = !m.photo;
+};
+/* 裁切：crop 記住照片、中心點（照片座標）和放大倍數，一有變動就更新要存的大頭貼 */
+let crop = null;
+const SIZE = 192, MAXZ = 4;
+async function loadPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)); // 先縮小，拖曳才順
+    const cv = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(img.naturalWidth * k)), height: Math.max(1, Math.round(img.naturalHeight * k)) });
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+    return { cv, x: cv.width / 2, y: cv.height / 2, z: 1 };
+  } finally { URL.revokeObjectURL(url); }
+}
+const cropSide = () => Math.min(crop.cv.width, crop.cv.height) / crop.z;
+function drawCrop(target) {
+  const s = cropSide(), g = target.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(crop.cv, crop.x - s / 2, crop.y - s / 2, s, s, 0, 0, target.width, target.height);
+  return target;
+}
+function moveCrop(form, x, y, z = crop.z) {
+  crop.z = Math.min(MAXZ, Math.max(1, z));
+  const h = cropSide() / 2, keep = (v, max) => Math.min(max - h, Math.max(h, v)); // 不能拖出照片外
+  crop.x = keep(x, crop.cv.width); crop.y = keep(y, crop.cv.height);
+  drawCrop(form.querySelector('.stage canvas'));
+  form.querySelector('[data-zoom]').value = crop.z;
+}
+function useCrop(form) {
+  const out = Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
+  form.elements.photo.value = drawCrop(out).toDataURL('image/jpeg', .82);
+  previewFace(form);
+}
+function bindStage(form) {
+  const cv = form.querySelector('.stage canvas'), at = new Map();
+  const spread = () => { const [a, b] = [...at.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  cv.addEventListener('pointerdown', e => { if (!crop || at.size > 1) return; cv.setPointerCapture(e.pointerId); at.set(e.pointerId, [e.clientX, e.clientY]); });
+  cv.addEventListener('pointermove', e => {
+    const old = at.get(e.pointerId);
+    if (!old || !crop) return;
+    const d0 = at.size > 1 && spread(), k = cropSide() / cv.clientWidth / at.size;
+    at.set(e.pointerId, [e.clientX, e.clientY]);
+    moveCrop(form, crop.x - (e.clientX - old[0]) * k, crop.y - (e.clientY - old[1]) * k, d0 ? crop.z * spread() / d0 : crop.z);
+  });
+  const end = e => { if (at.delete(e.pointerId) && crop) useCrop(form); };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('keydown', e => {
+    const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] || [];
+    if (dx === undefined || !crop) return;
+    e.preventDefault(); const k = cropSide() / 20; moveCrop(form, crop.x + dx * k, crop.y + dy * k); useCrop(form);
+  });
+  form.querySelector('[data-zoom]').addEventListener('input', e => { if (crop) { moveCrop(form, crop.x, crop.y, Number(e.target.value)); useCrop(form); } });
+}
+document.addEventListener('change', async e => {
+  const form = e.target.form;
+  if (form?.dataset.form !== 'member') return;
+  if ('photo' in e.target.dataset) {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { crop = await loadPhoto(file); form.querySelector('.crop').hidden = false; moveCrop(form, crop.x, crop.y); useCrop(form); }
+    catch (x) { console.error(x); return toast('這張照片打不開，請換一張'); }
+    finally { e.target.value = ''; }
+  }
+  previewFace(form);
+});
 
 /* ---------- 動作 ---------- */
 // 今天的動作都以 eid（哪件家事的哪一次）為準；畫面過期找不到時就重畫
 const itemOf = eid => [todayItems, upcoming].flatMap(f => f(S.data.chores, S.data.entries, S.data.members, dateKey())).find(i => i.eid === eid);
-const setEntry = (eid, x) => {
+const setEntry = (eid, x, msg) => {
   const i = itemOf(eid);
   if (!i) return render();
-  write(store.save(S.code, 'entries', eid, entry(i.chore, eid, dateKey(), { early: i.early, ...x })));
+  write(change(`「${i.chore.title}」${msg}`, [['entries', eid, entry(i.chore, eid, dateKey(), { early: i.early, ...x })]]));
 };
 let armed = null; // 刪除要按兩次
 const confirmTwice = (el, msg) => {
@@ -225,10 +366,12 @@ const ACT = {
   close: () => sheet.close(),
   pickDay: k => { S.sel = k; render(); },
   month: n => { S.month = addMonths(S.month, Number(n)); S.sel = S.month === monthStart() ? dateKey() : S.month; render(); },
-  tab: id => { if (id === 'calendar') { S.month = monthStart(); S.sel = dateKey(); } S.tab = id; render(); scrollTo(0, 0); },
+  tab: id => { if (id === 'calendar') { S.month = monthStart(); S.sel = dateKey(); } if (id === 'records') { S.period = 0; S.who = S.me; } S.tab = id; render(); scrollTo(0, 0); },
+  setTab: k => { S.set = k; render(); },
+  period: k => { S.period = k; render(); },
+  who: id => { S.who = id; render(); },
   iam: id => { S.me = id; persist(); sheet.close(); render(); },
   newMe: () => memberSheet('', true),
-  switchMe: () => open('現在是誰在用？', `<div class="people">${Object.values(S.data.members).map(m => `<button class="person" data-act="iam" data-id="${esc(m.id)}">${magnet(m, 'big')}<span>${esc(m.name)}</span></button>`).join('')}</div>`),
   leave: (id, el) => {
     if (!confirmTwice(el, '再按一次離開')) return;
     unsub?.(); S.code = S.me = S.data = null; S.tab = 'today'; persist(); render();
@@ -237,27 +380,41 @@ const ACT = {
     const i = itemOf(id);
     if (!i) return render();
     el.disabled = true;
-    try { if (!await store.claim(S.code, i.chore, id, S.me, dateKey())) toast('這件剛剛被別人認領了'); }
+    try { await store.claim(S.code, i.chore, id, S.me, dateKey()) ? toast(`「${i.chore.title}」由你來做`) : toast('這件剛剛被別人認領了'); }
     catch (e) { fail(e); }
     if (el.isConnected) el.disabled = false;
   },
-  done: id => { const ids = itemOf(id)?.assignees || [], by = ids.length ? ids : [S.me]; setEntry(id, { assignees: by, done: true, doneBys: by, doneAt: Date.now() }); },
-  undo: id => setEntry(id, { assignees: itemOf(id)?.assignees }),
-  snooze: id => { setEntry(id, { assignees: itemOf(id)?.assignees, snoozed: dateKey() }); toast('已移到「今天不做」'); },
-  skip: (id, el) => { if (confirmTwice(el, '再按一次跳過')) setEntry(id, { skipped: true }); },
-  unsnooze: id => setEntry(id, { assignees: itemOf(id)?.assignees }),
+  done: id => { const ids = itemOf(id)?.assignees || [], by = ids.length ? ids : [S.me]; setEntry(id, { assignees: by, done: true, doneBys: by, doneAt: Date.now() }, '完成了'); },
+  undo: id => setEntry(id, { assignees: itemOf(id)?.assignees }, '改回還沒做'),
+  defer: id => {
+    const i = itemOf(id);
+    if (!i) return render();
+    const again = isOn(i.chore, tomorrowOf(dateKey())); // 明天本來就有，延後等於跳過
+    open(`「${esc(i.chore.title)}」今天不做？`, `<p class="hint">${again ? '這件明天本來就有排，今天直接跳過就好。' : '跳過就等下次排定的日子；延後的話，明天會再出現。'}</p>
+      <div class="row">${again ? '' : btn('snooze', '延到明天', id, 'primary')}${btn('skip', i.chore.repeat === 'once' ? '直接跳過，不做了' : '直接跳過這次', id, again ? 'primary' : '')}</div>`);
+  },
+  snooze: id => { sheet.close(); setEntry(id, { assignees: itemOf(id)?.assignees, snoozed: dateKey() }, '延到明天'); },
+  skip: id => { sheet.close(); setEntry(id, { assignees: itemOf(id)?.assignees, skipped: true }, '跳過了'); },
+  restore: id => setEntry(id, { assignees: itemOf(id)?.assignees }, '改回今天做'),
+  doers: id => {
+    const e = S.data.entries[id];
+    if (!e?.done) return render();
+    open(`「${esc(S.data.chores[e.choreId]?.title || '已刪除的家事')}」是誰做的？`, `<form data-form="doers" data-id="${esc(id)}">${pickPeople(doneBysOf(e))}
+      <p class="hint">可以選好幾位，每人各算一件。</p><div class="row"><button class="btn primary">確定</button></div></form>`);
+  },
   early: () => open('提前做', `<p class="hint">點一下就會排進今天，由你認領。</p><ul class="list">${upcoming(S.data.chores, S.data.entries, S.data.members, dateKey()).map(i => `<li><button class="line" data-act="pullIn" data-id="${esc(i.eid)}">${magnets(i.assignees)}
     <span class="t"><strong>${esc(i.chore.title)}</strong><small>原定 ${md(i.occ)} 星期${DAYS[parseKey(i.occ).getDay()]}</small></span></button></li>`).join('')}</ul>`),
-  pullIn: id => { setEntry(id, { early: true, assignees: [S.me] }); sheet.close(); },
-  unearly: id => write(store.remove(S.code, 'entries', id)),
+  pullIn: id => { setEntry(id, { early: true, assignees: [S.me] }, '排進今天'); sheet.close(); },
+  unearly: id => write(change('不提前做了', [['entries', id, null]])),
   assign: id => itemOf(id) && open(`「${esc(itemOf(id).chore.title)}」今天給誰做？`, `<form data-form="assign" data-id="${esc(id)}">${pickPeople(itemOf(id).assignees)}
     <p class="hint">可以選好幾位一起做，完成時每人各算一件。</p>
     <div class="row"><button class="btn primary">確定</button>${itemOf(id).assignees.length ? `<button type="button" class="btn quiet" data-act="unassign" data-id="${esc(id)}">放回，開放認領</button>` : ''}</div></form>`),
-  unassign: id => { setEntry(id, {}); sheet.close(); },
+  unassign: id => { setEntry(id, {}, '開放認領'); sheet.close(); },
   editChore: id => choreSheet(id),
+  noPhoto: (id, el) => { crop = null; el.form.querySelector('.crop').hidden = true; el.form.elements.photo.value = ''; previewFace(el.form); },
   editMember: id => memberSheet(id),
-  delChore: (id, el) => { if (confirmTwice(el, '再按一次刪除')) { sheet.close(); write(store.remove(S.code, 'chores', id)); } },
-  delMember: (id, el) => { if (confirmTwice(el, '再按一次移除')) { sheet.close(); write(store.remove(S.code, 'members', id)); } },
+  delChore: (id, el) => { if (confirmTwice(el, '再按一次刪除')) { sheet.close(); write(change(`已刪除「${S.data.chores[id]?.title}」`, [['chores', id, null]])); } },
+  delMember: (id, el) => { if (confirmTwice(el, '再按一次移除')) { sheet.close(); write(change(`已移除${S.data.members[id]?.name}`, [['members', id, null]])); } },
   presets: () => {
     const have = Object.values(S.data.chores).map(c => c.title);
     const list = PRESETS.map((p, i) => [p, i]).filter(([p]) => !have.includes(p[0]));
@@ -273,6 +430,7 @@ const ACT = {
     } catch (e) { if (e.name !== 'AbortError') toast('無法分享，請直接把代碼告訴家人'); }
   },
 };
+sheet.addEventListener('close', () => document.body.append(toastEl));
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el) ACT[el.dataset.act](el.dataset.id, el);
@@ -297,26 +455,34 @@ const FORM = {
     const old = S.data.chores[id], monthDay = repeat === 'monthly' ? Number(f.get('monthDay')) : null;
     const plan = c => JSON.stringify([c.repeat, c.days || [], c.monthDay ?? null]);
     const same = old && plan(old) === plan({ repeat, days: repeat === 'weekly' ? days : [], monthDay });
-    write(store.save(S.code, 'chores', id, {
+    write(change(`已儲存「${title}」`, [['chores', id || newCode(), {
       since: same ? old.since ?? null : dateKey(), // 改了時間就從今天重新起算
       title, repeat, days: repeat === 'weekly' ? days : [], monthDay, date: repeat === 'once' ? f.get('date') : null,
       assignees, assignee: assignees[0] ?? null, createdAt: old?.createdAt || Date.now(),
-    }));
+    }]]));
   },
-  async assign(f, id) { sheet.close(); setEntry(id, { assignees: f.getAll('who') }); },
+  async assign(f, id) { sheet.close(); setEntry(id, { assignees: f.getAll('who') }, f.getAll('who').length ? '指派好了' : '開放認領'); },
+  async doers(f, id) {
+    const e = S.data.entries[id], by = f.getAll('who');
+    if (!by.length) return toast('請至少選一位');
+    sheet.close();
+    if (!e?.done) return toast('這件已經改回還沒做');
+    write(change('已更新是誰做的', [['entries', id, { ...e, doneBys: by, doneBy: by[0] }]]));
+  },
   async member(f, id, el) {
     const name = f.get('name').trim();
     if (!name) return toast('請填名字');
-    const nid = await store.save(S.code, 'members', id, { name, color: f.get('color') });
-    if (el.dataset.me) { S.me = nid; persist(); }
+    const nid = id || newCode(), data = { name, color: f.get('color'), photo: f.get('photo') || null };
+    if (el.dataset.me) { await store.save(S.code, 'members', nid, data); S.me = nid; persist(); }
+    else write(change(`已儲存${name}`, [['members', nid, data]]));
     sheet.close(); render();
   },
   async presets(f) {
     const picks = f.getAll('p');
     if (!picks.length) return toast('請至少勾選一項');
     sheet.close();
-    picks.forEach((i, k) => { const [title, repeat, days = []] = PRESETS[i];
-      write(store.save(S.code, 'chores', '', { title, repeat, days, date: null, assignees: [], assignee: null, createdAt: Date.now() + k })); });
+    write(change(`已加入 ${picks.length} 件家事`, picks.map((i, k) => { const [title, repeat, days = []] = PRESETS[i];
+      return ['chores', newCode(), { title, repeat, days, date: null, assignees: [], assignee: null, createdAt: Date.now() + k }]; })));
   },
 };
 document.addEventListener('submit', async e => {
