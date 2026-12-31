@@ -127,9 +127,13 @@ h3{margin:20px 0 8px;font-size:15px;color:var(--mute);font-weight:600}
 .months{display:grid;grid-template-columns:repeat(3,1fr);margin-top:16px;text-align:center}.months b{display:block;font-size:24px;line-height:1.2}.months span{color:var(--mute);font-size:14px}
 .cal .panel{margin-top:28px}
 .tally{display:grid;gap:12px}.tally li{display:grid;grid-template-columns:1fr auto;gap:0 12px}.tally .meter{grid-column:1/-1;margin-top:4px;height:8px;border-radius:4px}
-.stat{flex-wrap:nowrap}.num{flex:none;min-width:44px;text-align:center;color:var(--mute);font-size:13px}.num b{display:block;color:var(--ink);font-size:20px;line-height:1.3;font-variant-numeric:tabular-nums}
+.num{flex:none;min-width:44px;text-align:center;color:var(--mute);font-size:13px}.num b{display:block;color:var(--ink);font-size:20px;line-height:1.3;font-variant-numeric:tabular-nums}
 .crop{display:grid;gap:8px}.stage{position:relative;width:min(240px,100%);aspect-ratio:1;margin:auto;overflow:hidden;border-radius:12px}
 .stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}.stage canvas:active{cursor:grabbing}
 .stage::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 200px rgb(0 0 0/.5),inset 0 0 0 2px #fff;pointer-events:none}
 .stage:focus-within{outline:3px solid var(--strong);outline-offset:2px}
 .crop label{display:flex;align-items:center;gap:12px}.crop input{flex:1;min-width:0;min-height:44px;accent-color:var(--strong)}.crop .hint{margin:0;font-size:14px}
+.log{margin:16px 0 4px}.log h3{margin:0;color:var(--ink);font-size:17px}
+.dd{display:grid;place-items:center;height:40px;font-variant-numeric:tabular-nums}.dd b{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-weight:400;color:var(--mute)}
+.dd.now b{box-shadow:0 0 0 2px var(--strong)}.dd.hit b{background:var(--c);color:#fff;font-weight:700}
+.log-list{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}.log-list li{display:flex;align-items:center;gap:10px}.log-list .n{margin-left:auto;text-align:right}

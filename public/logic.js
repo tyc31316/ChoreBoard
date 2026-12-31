@@ -15,6 +15,23 @@ export const isMonthDay = (monthDay, today) => {
   return d.getDate() === Math.min(monthDay, last);
 };
 
+// 每隔幾個月：chore.every 是間隔（舊資料沒有，等於 1），chore.start 是第一次那個月的 1 號
+export const everyOf = c => c.every || 1;
+const monthIndex = key => { const [y, m] = key.split('-').map(Number); return y * 12 + m; };
+const isMonthOn = (c, key) => {
+  if (everyOf(c) === 1 || !c.start) return true;
+  const gap = monthIndex(key) - monthIndex(c.start);
+  return gap >= 0 && gap % c.every === 0;
+};
+export const everyText = n => n === 1 ? '每月' : n === 6 ? '每半年' : n === 12 ? '每一年' : `每 ${n} 個月`;
+// 可以選的起始月：從日期還沒過的那個月開始，共 every 個（再往後就重複了）
+export const startMonths = (monthDay, every, today) => {
+  const last = d => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), t = parseKey(today);
+  const first = Math.min(monthDay, last(t)) >= t.getDate() ? 0 : 1;
+  return Array.from({ length: every }, (_, i) => addMonths(monthStart(t), first + i));
+};
+export const samePhase = (a, b, every) => (monthIndex(a) - monthIndex(b)) % every === 0;
+
 // 一次性家事只有一筆紀錄；重複家事每個排定日一筆（occ 是排定日，不一定是實際做的那天）
 export const entryId = (chore, occ) => chore.repeat === 'once' ? chore.id : `${chore.id}_${occ}`;
 // 負責人和完成的人都可以有好幾位；舊資料只有單一的 assignee／doneBy
@@ -24,21 +41,23 @@ export const currentAssignees = (chore, entry) => assigneesOf(entry || chore);
 
 const addDays = (key, n) => { const d = parseKey(key); return dateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 export const isOn = (c, key) => c.repeat === 'daily' || (c.repeat === 'weekly' ? (c.days || []).includes(parseKey(key).getDay())
-  : c.repeat === 'monthly' ? isMonthDay(c.monthDay, key) : c.date === key);
+  : c.repeat === 'monthly' ? isMonthDay(c.monthDay, key) && isMonthOn(c, key) : c.date === key);
 // 新增或改過時間的家事從那天起算，之前的日子不算漏做
 const startOf = c => c.since || (c.createdAt ? dateKey(new Date(c.createdAt)) : '');
+
+const span = c => c.repeat === 'monthly' ? 31 * everyOf(c) : 31; // 往前往後最多找幾天
 
 // 最近一次排定日（含今天）。每週、每月沒做完會一直留到下一次排定日；每天的不累積
 export function currentOcc(c, today) {
   if (c.repeat === 'daily') return today;
   if (c.repeat === 'once') return c.date <= today ? c.date : null;
-  for (let i = 0, k = today; i <= 31 && k >= startOf(c); i++, k = addDays(k, -1)) if (isOn(c, k)) return k;
+  for (let i = 0, k = today; i <= span(c) && k >= startOf(c); i++, k = addDays(k, -1)) if (isOn(c, k)) return k;
   return null;
 }
 export function nextOcc(c, today) {
   if (c.repeat === 'daily') return null;
   if (c.repeat === 'once') return c.date > today ? c.date : null;
-  for (let i = 1; i <= 31; i++) { const k = addDays(today, i); if (isOn(c, k)) return k; }
+  for (let i = 1; i <= span(c); i++) { const k = addDays(today, i); if (isOn(c, k)) return k; }
   return null;
 }
 
@@ -106,8 +125,18 @@ export function choreStats(entries, choreId, today) {
   const d = parseKey(today), since = k => list.filter(e => e.date >= k).length;
   return { last: list[0] || null, week: since(weekStart(d)), month: since(monthStart(d)) };
 }
-export const FREQ = [['daily', '每天'], ['weekly', '每週'], ['monthly', '每月'], ['once', '只有一次']];
-export const byFreq = chores => FREQ.map(([k, t]) => [t, chores.filter(c => c.repeat === k)]).filter(([, l]) => l.length);
+// 某項家事在某個月裡哪幾天做過、各是誰做的：{ '2026-12-05': [id, …] }
+export function doneDays(entries, choreId, month) {
+  const out = {};
+  for (const e of doneIn(entries, month, addMonths(month, 1))) if (e.choreId === choreId) out[e.date] = [...new Set([...(out[e.date] || []), ...doneBysOf(e)])];
+  return out;
+}
+// 按頻率分區：每天、每週、每月、每 2 個月…每一年、只有一次
+export function byFreq(chores) {
+  const key = c => c.repeat === 'daily' ? 0 : c.repeat === 'weekly' ? 1 : c.repeat === 'monthly' ? 1 + everyOf(c) : 99;
+  const title = k => k === 0 ? '每天' : k === 1 ? '每週' : k === 99 ? '只有一次' : everyText(k - 1);
+  return [...new Set(chores.map(key))].sort((a, b) => a - b).map(k => [title(k), chores.filter(c => key(c) === k)]);
+}
 
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const newCode = () => {

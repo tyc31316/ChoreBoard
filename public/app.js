@@ -1,5 +1,5 @@
 import { createStore, shared, entry } from './store.js';
-import { assigneesOf, dateKey, parseKey, weekStart, monthStart, addMonths, todayItems, upcoming, dayItems, daysBetween, memberCounts, choreCounts, choreStats, byFreq, doneBysOf, isOn, tomorrowOf, newCode, cleanCode, showCode } from './logic.js';
+import { assigneesOf, dateKey, parseKey, weekStart, monthStart, addMonths, todayItems, upcoming, dayItems, daysBetween, memberCounts, choreCounts, choreStats, byFreq, doneDays, everyOf, everyText, startMonths, samePhase, nextOcc, doneBysOf, isOn, tomorrowOf, newCode, cleanCode, showCode } from './logic.js';
 
 const $ = s => document.querySelector(s);
 const root = $('#app'), sheet = $('#sheet'), toastEl = $('#toast');
@@ -63,7 +63,7 @@ const paint = ids => { const c = known(ids).map(m => soft(m.color)), n = c.lengt
 const btn = (act, label, id = '', cls = '') => `<button class="btn ${cls}" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
 const repeatText = c => c.repeat === 'daily' ? '每天'
   : c.repeat === 'weekly' ? '每週' + WEEK.filter(d => c.days?.includes(d)).map(d => DAYS[d]).join('、')
-  : c.repeat === 'monthly' ? `每月 ${c.monthDay} 日`
+  : c.repeat === 'monthly' ? (everyOf(c) === 1 ? `每月 ${c.monthDay} 日` : `${everyText(c.every)}・下次 ${ymd(isOn(c, dateKey()) ? dateKey() : nextOcc(c, dateKey()))}`)
   : `${parseKey(c.date).getMonth() + 1}/${parseKey(c.date).getDate()} 一次`;
 
 function render() {
@@ -96,6 +96,7 @@ const whoAmI = () => {
 };
 
 const MOON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>`;
+const ymd = k => (k.slice(0, 4) === dateKey().slice(0, 4) ? '' : `${k.slice(0, 4)}/`) + md(k);
 const md = k => `${parseKey(k).getMonth() + 1}/${parseKey(k).getDate()}`;
 const GEAR = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.9-1.18l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.1 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.18-2.9l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.9 1.18l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.9 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
 
@@ -130,13 +131,13 @@ function today(items) {
     const id = i.eid, ids = i.done ? i.doneBys : i.assignees, who = names(ids), mine = i.assignees.includes(S.me);
     const meta = [offText(i), i.overdue ? `<span class="late">晚了 ${i.overdue} 天</span>` : '', i.early ? `提前做，原定 ${md(i.occ)}` : '',
       who ? who + (i.done ? '完成' : '') : i.done ? '已完成' : ''].filter(Boolean).join('・');
-    const acts = i.done ? btn('undo', '復原', id, 'quiet')
+    const acts = i.done ? ''
       : i.off ? btn('restore', '改回今天做', id)
       : i.early ? btn('unearly', '不提前', id, 'quiet') + btn('done', '完成', id, mine ? 'primary' : '')
       : `<button class="btn quiet moon" data-act="defer" data-id="${esc(id)}" aria-label="跳過或延後「${esc(i.chore.title)}」">${MOON}</button>` + (
         !i.assignees.length ? btn('assign', '指派', id) + btn('claim', '我來做', id, 'primary')
         : btn('done', '完成', id, mine ? 'primary' : ''));
-    return `<li class="card ${i.done ? 'done' : ''}">${face(i.done ? 'doers' : i.off ? '' : 'assign', id, ids, i.chore.title, meta)}<div class="acts">${acts}</div></li>`;
+    return `<li class="card ${i.done ? 'done' : ''}">${face(i.done ? 'doers' : i.off ? '' : 'assign', id, ids, i.chore.title, meta)}${acts ? `<div class="acts">${acts}</div>` : ''}</li>`;
   };
   const col = (title, list, empty, extra = '') => `<section class="col"><h2>${title}<span>${list.length}</span></h2>
     ${list.length ? `<ul>${list.map(card).join('')}</ul>` : `<p class="empty-col">${empty}</p>`}${extra}</section>`;
@@ -180,6 +181,8 @@ const periodName = p => p === 'week' ? '這週' : Number(p) === 0 ? '這個月' 
 const seg = (act, now, opts, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([k, t]) => `<button data-act="${act}" data-id="${k}" aria-pressed="${String(k) === String(now)}">${t}</button>`).join('')}</div>`;
 const CROWN = `<svg class="crown" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>`;
 
+const ago = d => d ? d === 1 ? '昨天' : `${d} 天前` : '今天';
+
 function records() {
   const { members, chores, entries } = S.data, now = S.period === 'week' || Number(S.period) === 0;
   const n = memberCounts(entries, ...range(S.period)), score = id => n[id] || 0;
@@ -204,9 +207,8 @@ function records() {
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const stat = c => {
     const s = choreStats(entries, c.id, dateKey()), d = s.last && daysBetween(s.last.date, dateKey());
-    const by = s.last ? names(doneBysOf(s.last)) : '';
-    return `<li class="card stat"><span class="t"><strong>${esc(c.title)}</strong><small>${s.last ? `上次 ${md(s.last.date)}（${d ? d === 1 ? '昨天' : `${d} 天前` : '今天'}）${by ? '・' + by : ''}` : '最近還沒有人做過'}</small></span>
-      <span class="num"><b>${s.week}</b>這週</span><span class="num"><b>${s.month}</b>這個月</span></li>`;
+    return `<li><button class="line" data-act="choreLog" data-id="${esc(c.id)}" aria-haspopup="dialog"><span class="t"><strong>${esc(c.title)}</strong><small>${s.last ? `上次 ${ymd(s.last.date)}（${ago(d)}）` : '最近還沒有人做過'}</small></span>
+      <span class="num"><b>${s.week}</b>這週</span><span class="num"><b>${s.month}</b>這個月</span></button></li>`;
   };
   return `<div class="cal"><div><section><h2 class="h">家事競賽</h2>
     ${seg('period', S.period, [['week', '這週'], [0, '這個月'], [-1, monthName(-1)], [-2, monthName(-2)]], '統計期間')}
@@ -216,6 +218,26 @@ function records() {
     <div class="months">${months}</div>
     <h3>${periodName(S.period)}做了哪些家事</h3>${bars ? `<ul class="tally">${bars}</ul>` : '<p class="hint">還沒有完成的家事</p>'}</section></div>
   <section><h2 class="h">每項家事</h2>${list.length ? byFreq(list).map(([t, l]) => `<h3>${t}</h3><ul class="list">${l.map(stat).join('')}</ul>`).join('') : '<p class="empty-col">還沒有家事</p>'}</section></div>`;
+}
+
+// 單一家事的詳細頁：S.log 是 { 家事 id, 正在看的月份 }
+function choreLog() {
+  const { chores, entries } = S.data, { id, month } = S.log, c = chores[id], today = dateKey();
+  if (!c) return;
+  const s = choreStats(entries, id, today), days = doneDays(entries, id, month), first = parseKey(month);
+  const y = first.getFullYear(), m = first.getMonth(), keys = Object.keys(days).sort().reverse();
+  const oldest = Object.values(entries).filter(e => e.done && e.choreId === id).reduce((a, e) => e.date < a ? e.date : a, addMonths(monthStart(), -2));
+  const cells = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
+    const k = dateKey(new Date(y, m, i + 1)), by = days[k];
+    return `<span class="dd${by ? ' hit' : ''}${k === today ? ' now' : ''}" style="${i ? '' : `grid-column:${(first.getDay() + 6) % 7 + 1};`}${by ? `--c:${paint(by) || 'var(--ok)'}` : ''}"><b>${i + 1}</b></span>`;
+  }).join('');
+  open(esc(c.title), `<p class="hint">${repeatText(c)}</p>
+    <div class="months"><div><b>${s.last ? ymd(s.last.date) : '—'}</b><span>${s.last ? `上次（${ago(daysBetween(s.last.date, today))}）` : '上次'}</span></div>
+      <div><b>${s.week}</b><span>這週次數</span></div><div><b>${s.month}</b><span>這個月次數</span></div></div>
+    <div class="cal-head log"><button class="btn quiet" data-act="logMonth" data-id="-1" aria-label="上個月" ${month <= monthStart(parseKey(oldest)) ? 'disabled' : ''}>‹</button>
+      <h3 aria-live="polite">${y}年${m + 1}月</h3><button class="btn quiet" data-act="logMonth" data-id="1" aria-label="下個月" ${month >= monthStart() ? 'disabled' : ''}>›</button></div>
+    <div class="grid" aria-hidden="true">${WEEK.map(w => `<span class="dow">${DAYS[w]}</span>`).join('')}${cells}</div>
+    ${keys.length ? `<ul class="log-list">${keys.map(k => `<li>${magnets(days[k])}<span>${md(k)} 星期${DAYS[parseKey(k).getDay()]}</span><span class="n">${names(days[k])}</span></li>`).join('')}</ul>` : '<p class="empty-col">這個月沒有做過</p>'}`);
 }
 
 /* ---------- 設定 ---------- */
@@ -255,10 +277,20 @@ function choreSheet(id) {
     <label>家事名稱<input name="title" required maxlength="40" value="${esc(c.title)}" placeholder="例如：洗碗"></label>
     <fieldset><legend>多久做一次</legend><div class="chips">${radio('daily', '每天')}${radio('weekly', '每週')}${radio('monthly', '每月')}${radio('once', '只有一次')}</div></fieldset>
     <fieldset class="if-weekly"><legend>星期幾</legend><div class="chips">${WEEK.map(d => `<label class="chip"><input type="checkbox" name="days" value="${d}" ${c.days?.includes(d) ? 'checked' : ''}><span>${DAYS[d]}</span></label>`).join('')}</div></fieldset>
-    <label class="if-monthly">每月幾號<select name="monthDay">${Array.from({ length: 31 }, (_, i) => i + 1).map(d => `<option value="${d}" ${d === (c.monthDay || new Date().getDate()) ? 'selected' : ''}>${d} 日${d > 28 ? '（沒有這天就排月底）' : ''}</option>`).join('')}</select></label>
+    <label class="if-monthly">每幾個月<select name="every">${Array.from({ length: 12 }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === everyOf(c) ? 'selected' : ''}>${everyText(n)}</option>`).join('')}</select></label>
+    <label class="if-monthly">幾號<select name="monthDay">${Array.from({ length: 31 }, (_, i) => i + 1).map(d => `<option value="${d}" ${d === (c.monthDay || new Date().getDate()) ? 'selected' : ''}>${d} 日${d > 28 ? '（沒有這天就排月底）' : ''}</option>`).join('')}</select></label>
+    <label class="if-monthly" data-start hidden>下一次是哪個月<select name="start"></select></label>
     <label class="if-once">日期<input type="date" name="date" value="${c.date || dateKey()}"></label>
     <fieldset><legend>由誰負責</legend>${pickPeople(assigneesOf(c))}<p class="hint">可以選好幾位一起做；都不選就是開放認領。</p></fieldset>
     <div class="row"><button class="btn primary">儲存</button>${id ? `<button type="button" class="btn danger" data-act="delChore" data-id="${esc(id)}">刪除家事</button>` : ''}</div></form>`);
+  fillStart(sheet.querySelector('form'), c.start);
+}
+// 隔好幾個月才做一次的，要選從哪個月開始；選項跟著間隔和日期變
+function fillStart(form, want) {
+  const { start, every, monthDay } = form.elements, n = Number(every.value), opts = startMonths(Number(monthDay.value), n, dateKey());
+  const pick = want && opts.find(k => samePhase(k, want, n));
+  start.innerHTML = opts.map(k => `<option value="${k}" ${k === pick ? 'selected' : ''}>${Number(k.slice(0, 4))}年${Number(k.slice(5, 7))}月</option>`).join('');
+  form.querySelector('[data-start]').hidden = n === 1;
 }
 
 function memberSheet(id, asMe) {
@@ -337,6 +369,7 @@ function bindStage(form) {
 }
 document.addEventListener('change', async e => {
   const form = e.target.form;
+  if (form?.dataset.form === 'chore' && ['every', 'monthDay'].includes(e.target.name)) return fillStart(form, form.elements.start.value);
   if (form?.dataset.form !== 'member') return;
   if ('photo' in e.target.dataset) {
     const file = e.target.files[0];
@@ -385,7 +418,7 @@ const ACT = {
     if (el.isConnected) el.disabled = false;
   },
   done: id => { const ids = itemOf(id)?.assignees || [], by = ids.length ? ids : [S.me]; setEntry(id, { assignees: by, done: true, doneBys: by, doneAt: Date.now() }, '完成了'); },
-  undo: id => setEntry(id, { assignees: itemOf(id)?.assignees }, '改回還沒做'),
+  undo: id => { sheet.close(); setEntry(id, { assignees: itemOf(id)?.assignees }, '改回還沒做'); },
   defer: id => {
     const i = itemOf(id);
     if (!i) return render();
@@ -400,8 +433,10 @@ const ACT = {
     const e = S.data.entries[id];
     if (!e?.done) return render();
     open(`「${esc(S.data.chores[e.choreId]?.title || '已刪除的家事')}」是誰做的？`, `<form data-form="doers" data-id="${esc(id)}">${pickPeople(doneBysOf(e))}
-      <p class="hint">可以選好幾位，每人各算一件。</p><div class="row"><button class="btn primary">確定</button></div></form>`);
+      <p class="hint">可以選好幾位，每人各算一件。</p><div class="row"><button class="btn primary">確定</button>${itemOf(id)?.done ? `<button type="button" class="btn quiet" data-act="undo" data-id="${esc(id)}">復原成還沒做</button>` : ''}</div></form>`);
   },
+  choreLog: id => { S.log = { id, month: monthStart() }; choreLog(); },
+  logMonth: n => { S.log.month = addMonths(S.log.month, Number(n)); choreLog(); sheet.querySelector(`[data-act=logMonth][data-id="${n}"]:not(:disabled)`)?.focus(); },
   early: () => open('提前做', `<p class="hint">點一下就會排進今天，由你認領。</p><ul class="list">${upcoming(S.data.chores, S.data.entries, S.data.members, dateKey()).map(i => `<li><button class="line" data-act="pullIn" data-id="${esc(i.eid)}">${magnets(i.assignees)}
     <span class="t"><strong>${esc(i.chore.title)}</strong><small>原定 ${md(i.occ)} 星期${DAYS[parseKey(i.occ).getDay()]}</small></span></button></li>`).join('')}</ul>`),
   pullIn: id => { setEntry(id, { early: true, assignees: [S.me] }, '排進今天'); sheet.close(); },
@@ -453,11 +488,14 @@ const FORM = {
     sheet.close();
     const assignees = f.getAll('who');
     const old = S.data.chores[id], monthDay = repeat === 'monthly' ? Number(f.get('monthDay')) : null;
-    const plan = c => JSON.stringify([c.repeat, c.days || [], c.monthDay ?? null]);
-    const same = old && plan(old) === plan({ repeat, days: repeat === 'weekly' ? days : [], monthDay });
+    const every = repeat === 'monthly' ? Number(f.get('every')) : 1;
+    let start = every > 1 ? f.get('start') : null;
+    const plan = c => JSON.stringify([c.repeat, c.days || [], c.monthDay ?? null, everyOf(c)]);
+    const same = old && plan(old) === plan({ repeat, days: repeat === 'weekly' ? days : [], monthDay, every }) && (every === 1 || samePhase(old.start, start, every));
+    if (same) start = old.start ?? null;
     write(change(`已儲存「${title}」`, [['chores', id || newCode(), {
       since: same ? old.since ?? null : dateKey(), // 改了時間就從今天重新起算
-      title, repeat, days: repeat === 'weekly' ? days : [], monthDay, date: repeat === 'once' ? f.get('date') : null,
+      title, repeat, days: repeat === 'weekly' ? days : [], monthDay, every, start, date: repeat === 'once' ? f.get('date') : null,
       assignees, assignee: assignees[0] ?? null, createdAt: old?.createdAt || Date.now(),
     }]]));
   },

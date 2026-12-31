@@ -41,7 +41,8 @@ function localStore() {
 
 // assignee／doneBy 只放第一位，給還沒更新的手機看
 export const entry = (chore, id, date, { assignees = [], doneBys = [], ...x }) => ({
-  id, choreId: chore.id, once: chore.repeat === 'once', date,
+  // once 的紀錄不管多久以前都會載入；隔好幾個月的家事也要，不然會忘記上次做過
+  id, choreId: chore.id, once: chore.repeat === 'once' || (chore.repeat === 'monthly' && (chore.every || 1) > 1), date,
   assignees, assignee: assignees[0] ?? null, doneBys, doneBy: doneBys[0] ?? null,
   done: false, doneAt: null, early: false, snoozed: null, skipped: false, ...x,
 });
