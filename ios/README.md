@@ -9,16 +9,14 @@
 1. 用 Xcode 打開 `ios/ChoreBoard.xcodeproj`，等左側的 Firebase 套件下載完。
 2. 上方選一台 iPhone 模擬器，按執行（⌘R）。
 
-這時是**試用模式**，資料只存在那台裝置。要和家人同步，再做下一段。
+第一次打開時輸入原本的家庭代碼，就會看到現有的資料。
 
-## 接上全家同步
+## Firebase 設定
 
-1. 到 [Firebase 主控台](https://console.firebase.google.com/project/chore-board-71ed4/settings/general) 的「您的應用程式」新增 Apple 應用程式。
-   軟體包 ID 填 `com.tyc31316.choreboard`。登記後不能改，想換名字請先在 Xcode 的 Signing & Capabilities 改好。
-2. 下載 `GoogleService-Info.plist`，放進 `ios/ChoreBoard/` 資料夾。其餘步驟（加入 SDK 等）都可以略過。
-3. 重新執行，輸入原本的家庭代碼，就會看到現有的資料。
+`ios/ChoreBoard/GoogleService-Info.plist` 是 Firebase 的 app 設定，和 `public/config.js` 一樣本來就會公開，保護資料的是 `firestore.rules`。
+軟體包 ID 是 `com.tyc31316.choreboard`；如果在 Xcode 改了它，要到 Firebase 主控台重新登記並換掉這個檔案。
 
-資料庫和 `firestore.rules` 不用改。
+拿掉這個檔案，app 會變成試用模式，資料只存在那台裝置。
 
 ## 裝到自己的 iPhone
 
