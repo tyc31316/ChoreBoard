@@ -29,6 +29,7 @@ final class ScreensUITests: XCTestCase {
         for _ in 0..<5 where !b.isHittable { app.swipeUp() }
         b.tap()
     }
+    private func row(_ title: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch }
     private func type(_ value: String, into field: String) {
         let f = app.textFields[field]
         XCTAssertTrue(f.waitForExistence(timeout: 8))
@@ -52,11 +53,12 @@ final class ScreensUITests: XCTestCase {
     func testToday() {
         launch("-demo")
         see("還沒人做"); shot("10-今天")
-        app.swipeUp(); shot("11-今天下半"); app.swipeDown()
-        app.buttons["「吸地拖地」的其他動作"].tap(); see("延到明天"); shot("12-其他動作")
+        row("做完").tap(); app.swipeUp(); shot("11-今天下半"); app.swipeDown()
+        row("吸地拖地").tap(); see("今天誰做"); shot("12-其他動作")
         tap("延到明天"); see("「吸地拖地」延到明天")
         tap("提前做之後的家事"); see("原定"); shot("13-提前做"); tap("關閉")
-        app.buttons["「洗碗」的其他動作"].tap(); tap("指派給…"); see("今天給誰做"); tap("爸爸"); shot("14-指派"); tap("確定"); see("指派好了")
+        row("洗碗").tap(); see("今天誰做"); tap("爸爸"); shot("14-指派"); tap("確定"); see("指派好了")
+        app.buttons["加入家事"].tap(); tap("新增家事"); see("家事名稱"); tap("取消")
     }
 
     func testDarkModeAndLargeText() {

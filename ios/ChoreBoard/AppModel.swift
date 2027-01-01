@@ -142,10 +142,11 @@ import Observation
         } catch { fail(error) }
     }
 
-    func finish(_ id: String) {
+    /// people 是空的就算負責的人做的，沒有人負責就算我做的
+    func finish(_ id: String, by people: [String] = []) {
         guard let me else { return }
         setEntry(id, "完成了") { e, i in
-            e.finish(by: i.assignees.isEmpty ? [me] : i.assignees)
+            e.finish(by: !people.isEmpty ? people : i.assignees.isEmpty ? [me] : i.assignees)
         }
     }
 

@@ -87,27 +87,24 @@ struct Avatars: View {
     }
 }
 
-/// 今天的進度，一件一格：綠色做完了，金色有人認領，灰色還沒人做
+/// 今天的進度，一件一格，做完的排在左邊
 struct ProgressBar: View {
-    @Environment(\.widgetRenderingMode) private var mode
     var items: [Item]
     var height: CGFloat = 8
+    /// 主畫面上的 widget 不會自動套用主色，所以指定名稱
+    var tint = Color("AccentColor")
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(items) { i in
-                Capsule().fill(color(i)).frame(height: height)
+            ForEach(items.indices, id: \.self) { k in
+                Capsule().fill(tint.opacity(k < done ? 1 : 0.25)).frame(height: height)
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("\(items.count) 件裡做完了 \(items.filter(\.done).count) 件")
+        .accessibilityLabel("\(items.count) 件裡做完了 \(done) 件")
     }
 
-    private func color(_ i: Item) -> Color {
-        // 單色時只能用深淺區分
-        if mode != .fullColor { return .primary.opacity(i.done ? 1 : i.assignees.isEmpty ? 0.2 : 0.5) }
-        return i.done ? .green : i.assignees.isEmpty ? Color(.systemGray4) : .yellow
-    }
+    private var done: Int { items.filter(\.done).count }
 }
 
 extension View {

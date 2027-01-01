@@ -35,7 +35,7 @@ struct TodayWidgetView: View {
             }
             VStack(spacing: large ? 10 : 6) { ForEach(open.prefix(limit), content: row) }
             Spacer(minLength: 0)
-            if large, open.count > limit { Text("還有 \(open.count - limit) 件").font(.caption).foregroundStyle(.secondary) }
+            if open.count > limit { Text("還有 \(open.count - limit) 件").font(.caption).foregroundStyle(.secondary) }
         }
         .lineLimit(1)
     }
@@ -56,7 +56,7 @@ struct TodayWidgetView: View {
             }
             Spacer(minLength: 0)
             if i.assignees.isEmpty, !i.early {
-                WidgetButton(title: "我來做", chore: i.chore.title, filled: true, intent: ClaimChoreIntent(i.id))
+                WidgetButton(title: "我來做", chore: i.chore.title, filled: false, intent: ClaimChoreIntent(i.id))
             } else {
                 WidgetButton(title: "完成", chore: i.chore.title, filled: entry.me.map(i.assignees.contains) ?? false, intent: FinishChoreIntent(i.id))
             }
