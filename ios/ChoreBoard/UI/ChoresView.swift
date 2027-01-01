@@ -15,16 +15,17 @@ struct ChoresView: View {
         NavigationStack {
             Group {
                 if chores.isEmpty {
-                    ContentUnavailableView { Text("還沒有家事") } description: { Text("按右上角的「＋」加入。") }
+                    ContentUnavailableView { Text("還沒有家事") } description: { Text("按右下角的「＋」加入。") }
                 } else { list(chores) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
             .safeAreaInset(edge: .top, spacing: 0) {
-                HoneyHeader(title: "家事") { AddMenu(board: board) } below: {
+                HoneyHeader(title: "家事") { SettingsButton(board: board) } below: {
                     Picker("分組方式", selection: $by) { ForEach(Grouping.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented)
                 }
             }
+            .overlay(alignment: .bottomTrailing) { AddMenu(board: board).padding(.trailing, 20).padding(.bottom, 16) }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Link.self) { ChoreLogView(board: board, id: $0.id) }
         }
@@ -48,6 +49,7 @@ struct ChoresView: View {
             }
         }
         .contentMargins(.top, 12, for: .scrollContent)
+        .contentMargins(.bottom, 88, for: .scrollContent) // 最後一列不要被「＋」蓋住
         .animation(.default, value: by)
     }
 
@@ -125,7 +127,7 @@ struct PickSheet: View {
         let inArea = all.filter { area == nil || $0.chore.area == area }
         let shown = inArea.filter { i in limit.map { (i.chore.minutes ?? .max) <= $0 } ?? true }
         let untimed = limit == nil ? 0 : inArea.filter { $0.chore.minutes == nil }.count
-        SheetForm(title: "挑幾件來做") {
+        SheetForm(title: "挑幾件來做", bottom: AnyView(confirm(all.filter { picked.contains($0.id) }))) {
             Section("你有多少時間") { ChipPicker(options: [5, 15, 30], selection: $limit, allName: "不限") { "\($0) 分內" } }
             if !areas.isEmpty { Section("在哪裡") { ChipPicker(options: areas, selection: $area, allName: "全部") { $0 } } }
             Section {
@@ -135,7 +137,6 @@ struct PickSheet: View {
                 if untimed > 0 { Text("另外 \(untimed) 件還沒填大概多久，選「不限」就看得到。") }
             }
         }
-        .safeAreaInset(edge: .bottom) { confirm(all.filter { picked.contains($0.id) }) }
     }
 
     private func row(_ i: Item) -> some View {

@@ -9,7 +9,7 @@ struct SettingsView: View {
     var board: Board
 
     var body: some View {
-        List {
+        SheetForm(title: "設定") {
             Section("家人") {
                 ForEach(board.memberList) { m in
                     Button { editing = Editing(member: m) } label: {
@@ -22,8 +22,6 @@ struct SettingsView: View {
             if let code = model.code { invite(code) }
             Section { LeaveButton(title: "離開這個看板") }
         }
-        .contentMargins(.top, 12, for: .scrollContent)
-        .safeAreaInset(edge: .top, spacing: 0) { HoneyHeader(title: "設定") {} below: {} }
         .sheet(item: $editing) { MemberEditor(board: board, member: $0.member) }
     }
 

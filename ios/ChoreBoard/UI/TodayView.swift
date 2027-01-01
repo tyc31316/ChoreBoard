@@ -45,7 +45,7 @@ struct TodayView: View {
         let active = items.filter { !$0.off }
         return HoneyHeader(title: board.chores.isEmpty ? "還沒有家事" : Logic.headline(items), caption: "\(board.familyName)・\(Wording.long(model.today))") {
             if items.contains(where: { !$0.done && !$0.off }), !typeSize.isAccessibilitySize { Dog(size: 52) }
-            AddMenu(board: board)
+            SettingsButton(board: board)
         } below: {
             if !active.isEmpty { ProgressBar(items: active, tint: Brand.ink) }
         }
@@ -117,7 +117,7 @@ struct TodayView: View {
                 .buttonStyle(.plain)
                 .disabled(i.off)
                 .accessibilityHint(i.done ? "更改是誰做的" : i.off ? "" : "指派、延後或編輯")
-            HStack(spacing: 8) { more(i); action(i) }
+            action(i)
         }
         .swipeActions(edge: .leading) {
             if !i.done, !i.off {
@@ -150,27 +150,18 @@ struct TodayView: View {
             } else {
                 PersonRow(members: board.known(i.done ? i.doneBys : i.assignees), title: i.chore.title, detail: detail, struck: i.done)
             }
+            // 沒有按鈕的列，用箭頭表示整列都能點
+            if !i.done, !i.off, !i.assignees.isEmpty, !mine(i) {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel)).accessibilityHidden(true)
+            }
         }
-        .frame(minHeight: 40)
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
         .contentShape(.rect)
     }
 
     private func claim(_ i: Item) { Task { await model.claim(i.id) } }
 
-    @ViewBuilder private func more(_ i: Item) -> some View {
-        if !i.done, !i.off {
-            Menu {
-                if i.early { Button("不提前做了", systemImage: "calendar.badge.minus") { model.cancelEarly(i.id) } }
-                else { DeferButtons(item: i, swipe: false) }
-                Button("換人或編輯…", systemImage: "pencil") { sheet = .item(i) }
-            } label: {
-                Image(systemName: "ellipsis").foregroundStyle(Color.secondary).frame(width: 36, height: 44).contentShape(.rect)
-            }
-            .accessibilityLabel("「\(i.chore.title)」的其他動作")
-        }
-    }
-
-    /// 一列最多一顆主要按鈕，實心的只有輪到我的「完成」。家人在做的點進去才能完成
+    /// 一列最多一顆按鈕，實心的只有輪到我的「完成」。家人在做的點進去才能完成
     @ViewBuilder private func action(_ i: Item) -> some View {
         if i.off {
             Button("改回今天做") { model.restore(i.id) }.buttonStyle(.bordered)
@@ -183,9 +174,6 @@ struct TodayView: View {
                 } else {
                     Button { claim(i) } label: { same("我來做") }.buttonStyle(.bordered).accessibilityLabel("我來做")
                 }
-            } else {
-                // 留一樣寬的空位，「⋯」才會上下對齊
-                Button {} label: { same("完成") }.buttonStyle(.bordered).hidden()
             }
         }
     }
@@ -229,9 +217,6 @@ private struct ItemSheet: View {
     var body: some View {
         SheetForm(title: item.chore.title, confirm: "確定", canConfirm: selection != Set(item.assignees),
                   onConfirm: { model.assign(item.id, to: board.ordered(selection)) }) {
-            Section { PeoplePicker(members: board.memberList, selection: $selection) } header: { Text("今天誰做") } footer: {
-                Text("可以選好幾位一起做，完成時每人各算一件。都不選就是開放認領。")
-            }
             Section {
                 Button("完成了", systemImage: "checkmark") { dismiss(); model.finish(item.id, by: board.ordered(selection)) }
                 if item.early {
@@ -239,6 +224,9 @@ private struct ItemSheet: View {
                 } else {
                     DeferButtons(item: item, swipe: false) { dismiss() }
                 }
+            }
+            Section { PeoplePicker(members: board.memberList, selection: $selection) } header: { Text("今天誰做") } footer: {
+                Text("可以選好幾位一起做，完成時每人各算一件。都不選就是開放認領。")
             }
             Section {
                 Button("編輯這件家事", systemImage: "pencil") { editing = true }

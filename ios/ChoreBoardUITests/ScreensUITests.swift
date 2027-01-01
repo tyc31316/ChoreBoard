@@ -51,7 +51,7 @@ final class ScreensUITests: XCTestCase {
         tap("挑選常見家事")
         app.switches.firstMatch.switches.firstMatch.tap(); shot("04-常見家事"); tap("加入")
         see("今天還剩 1 件"); tap("我來做"); see("由你來做"); tap("完成"); see("今天的家事都做完了"); shot("05-都做完了")
-        app.tabBars.buttons["設定"].tap(); see("家庭代碼")
+        tap("設定"); see("家庭代碼")
         tap("離開這個看板"); tap("離開"); see("建立新家庭")
     }
 
@@ -59,12 +59,12 @@ final class ScreensUITests: XCTestCase {
         launch("-demo")
         see("還沒人做"); shot("10-今天")
         row("做完").tap(); app.swipeUp(); shot("11-今天下半"); app.swipeDown()
-        app.buttons["「吸地拖地」的其他動作"].tap(); see("延到明天"); shot("12-其他動作")
+        row("倒垃圾").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap(); see("編輯這件家事"); shot("15-家人的家事"); tap("取消")
+        row("吸地拖地").tap(); see("延到明天"); shot("12-其他動作")
         tap("延到明天"); see("「吸地拖地」延到明天")
         tap("挑幾件來做"); see("你有多少時間"); tap("15 分內"); row("洗碗").tap(); see("我來做這 1 件・約 15 分鐘"); shot("13-挑家事")
         row("換床單").tap(); see("我來做這 2 件・約 30 分鐘"); tap("關閉")
         row("洗碗").tap(); see("今天誰做"); tap("爸爸"); shot("14-指派"); tap("確定"); see("指派好了")
-        app.buttons["加入家事"].tap(); tap("新增家事"); see("家事名稱"); tap("取消")
     }
 
     func testDarkModeAndLargeText() {
@@ -139,6 +139,7 @@ final class ScreensUITests: XCTestCase {
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
         edge.press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: 320, dy: 0)))
         XCTAssertTrue(app.segmentedControls.buttons["區域"].waitForExistence(timeout: 8)); shot("28-左滑返回")
+        app.buttons["加入家事"].tap(); tap("新增家事"); see("家事名稱"); tap("取消")
         // 改了區域和時間，清單要跟著換
         row("清冷氣濾網").tap(); tap("編輯這件家事"); tap("院子"); tap("30 分"); tap("儲存"); see("已儲存「清冷氣濾網」")
         app.navigationBars.buttons.firstMatch.tap(); app.segmentedControls.buttons["日期"].tap()
@@ -158,7 +159,7 @@ final class ScreensUITests: XCTestCase {
 
     func testSettings() {
         launch("-demo")
-        app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("40-設定")
+        tap("設定"); see("家庭代碼"); shot("40-設定")
         text("爸爸").tap(); see("上傳大頭貼"); shot("44-編輯家人")
     }
 }

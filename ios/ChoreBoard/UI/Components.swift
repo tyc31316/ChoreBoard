@@ -116,11 +116,14 @@ struct SheetForm<Content: View>: View {
     var confirm: String?
     var canConfirm = true
     var onConfirm: () -> Void = {}
+    /// 固定在最下面的按鈕。要放在清單上，清單才會留空間、滑得到最底
+    var bottom: AnyView?
     @ViewBuilder var content: Content
 
     var body: some View {
         NavigationStack {
             Form { content }
+                .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -199,7 +202,7 @@ struct HoneyHeader<Trailing: View, Below: View>: View {
     }
 }
 
-/// 頁首右邊的「＋」
+/// 浮在右下角的「＋」
 struct AddMenu: View {
     enum Choice: Int, Identifiable { case new, presets; var id: Int { rawValue } }
     @State private var choice: Choice?
@@ -210,9 +213,25 @@ struct AddMenu: View {
             Button("新增家事", systemImage: "plus") { choice = .new }
             Button("挑選常見家事", systemImage: "sparkles") { choice = .presets }
         } label: {
-            Image(systemName: "plus").font(.title2.weight(.semibold)).frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
+            Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(Brand.ink)
+                .frame(width: 58, height: 58).background(Brand.honey, in: .circle)
+                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
         }
         .accessibilityLabel("加入家事")
         .sheet(item: $choice) { if $0 == .new { ChoreEditor(board: board, chore: nil) } else { PresetsSheet(board: board) } }
+    }
+}
+
+/// 頁首右上角的設定
+struct SettingsButton: View {
+    @State private var open = false
+    var board: Board
+
+    var body: some View {
+        Button { open = true } label: {
+            Image(systemName: "gearshape").font(.title2).frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
+        }
+        .accessibilityLabel("設定")
+        .sheet(isPresented: $open) { SettingsView(board: board) }
     }
 }
