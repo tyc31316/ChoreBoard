@@ -224,13 +224,11 @@ private struct ItemSheet: View {
                 } else {
                     DeferButtons(item: item, swipe: false) { dismiss() }
                 }
-            }
+                Button("編輯這件家事", systemImage: "pencil") { editing = true }
+            } footer: { Text(Wording.schedule(item.chore, today: model.today)) }
             Section { PeoplePicker(members: board.memberList, selection: $selection) } header: { Text("今天誰做") } footer: {
                 Text("可以選好幾位一起做，完成時每人各算一件。都不選就是開放認領。")
             }
-            Section {
-                Button("編輯這件家事", systemImage: "pencil") { editing = true }
-            } footer: { Text(Wording.schedule(item.chore, today: model.today)) }
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(.systemGroupedBackground))
