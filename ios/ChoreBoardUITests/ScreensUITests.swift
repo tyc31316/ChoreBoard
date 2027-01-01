@@ -58,8 +58,8 @@ final class ScreensUITests: XCTestCase {
         tap("挑選常見家事")
         app.switches.firstMatch.switches.firstMatch.tap(); shot("04-常見家事"); tap("加入")
         see("今天還剩 1 件"); tap("我來做"); see("由你來做"); tap("完成"); see("今天的家事都做完了"); shot("05-都做完了")
-        tap("設定"); see("家庭代碼")
-        tap("離開這個看板"); tap("離開"); see("建立新家庭"); XCTAssertFalse(app.navigationBars["設定"].exists)
+        app.tabBars.buttons["設定"].tap(); see("家庭代碼")
+        tap("離開這個看板"); tap("離開"); see("建立新家庭")
     }
 
     func testToday() {
@@ -103,7 +103,7 @@ final class ScreensUITests: XCTestCase {
         see("還沒人做"); shot("50-深色今天")
         app.tabBars.buttons["家事"].tap(); see("廚房"); shot("54-深色家事")
         app.tabBars.buttons["紀錄"].tap(); shot("51-深色紀錄")
-        tap("設定"); see("家庭代碼"); shot("59-深色設定")
+        app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("59-深色設定")
         launch("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
         see("還沒人做"); shot("52-大字今天")
         app.tabBars.buttons["紀錄"].tap(); shot("53-大字紀錄")
@@ -187,24 +187,20 @@ final class ScreensUITests: XCTestCase {
 
     func testRecords() {
         launch("-demo")
-        app.tabBars.buttons["紀錄"].tap(); see("家事競賽"); shot("30-紀錄")
-        app.swipeUp(); see("做完的家事"); shot("31-做完的家事"); app.swipeDown()
+        app.tabBars.buttons["紀錄"].tap(); see("比件數"); shot("30-紀錄")
+        app.swipeUp(); see("比時間"); shot("31-比時間"); app.swipeDown()
         app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("32-上個月")
         row("爸爸").tap(); see("爸爸的成績"); shot("33-個人成績")
     }
 
     func testSettings() {
         launch("-demo")
-        // 齒輪在每個分頁的同一個位置，「＋」只在家事分頁
-        var gears: [CGRect] = []
-        for t in ["今天", "家事", "紀錄"] {
+        // 「＋」只在家事分頁
+        for t in ["今天", "家事", "紀錄", "設定"] {
             app.tabBars.buttons[t].tap()
-            XCTAssertTrue(app.buttons["設定"].waitForExistence(timeout: 8))
-            gears.append(app.buttons["設定"].frame)
             XCTAssertEqual(app.buttons["加入家事"].isHittable, t == "家事", t)
         }
-        XCTAssertEqual(Set(gears.map { "\(Int($0.midX)),\(Int($0.midY))" }).count, 1, "\(gears)")
-        tap("設定"); see("家庭代碼"); shot("40-設定")
+        app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("40-設定")
         text("爸爸").tap(); see("上傳大頭貼"); shot("44-編輯家人")
     }
 }

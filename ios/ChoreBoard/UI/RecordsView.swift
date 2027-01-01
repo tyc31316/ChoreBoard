@@ -25,20 +25,20 @@ struct RecordsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private struct Person: Hashable { var id: String }
     @State private var period = Period.month(0)
-    @State private var opened: Finished?
     var board: Board
 
     var body: some View {
-        let r = period.range(model.today), n = Logic.memberCounts(board, from: r.from, until: r.until)
+        let r = period.range(model.today), time = Logic.memberMinutes(board, from: r.from, until: r.until)
         NavigationStack {
             List {
-                race(board.memberList.stableSorted { n[$0.id, default: 0] > n[$1.id, default: 0] }, n)
+                race("比件數", Logic.memberCounts(board, from: r.from, until: r.until), note: "完成一件得一分，一起做的每人各得一分。點家人看詳細成績。") { "\($0) 件" }
+                race("比時間", time.minutes, note: "用每件家事的「大概多久」加總，一起做的每人都算全部的時間。"
+                     + (time.untimed > 0 ? "有 \(time.untimed) 次的家事沒填時間，沒有算進去。" : ""), unit: Wording.duration)
                 if period.isCurrent { neglected }
-                finished(r.from, r.until)
             }
             .contentMargins(.top, 12, for: .scrollContent)
             .safeAreaInset(edge: .top, spacing: 0) {
-                HoneyHeader(title: "紀錄", board: board) {} below: {
+                HoneyHeader(title: "紀錄") {
                     Picker("統計期間", selection: $period) {
                         ForEach(Period.all, id: \.self) { Text($0.name(model.today)).tag($0) }
                     }
@@ -50,18 +50,19 @@ struct RecordsView: View {
                 if let m = board.members[p.id] { MemberScoreView(board: board, person: m, period: period) }
             }
         }
-        .finishedSheet($opened, board: board)
     }
 
     // MARK: 家事競賽
 
-    private func race(_ rank: [Member], _ n: [String: Int]) -> some View {
+    /// 比件數和比時間長得一樣，只差分數的寫法
+    private func race(_ title: String, _ n: [String: Int], note: String, unit: @escaping (Int) -> String) -> some View {
+        let rank = board.memberList.stableSorted { n[$0.id, default: 0] > n[$1.id, default: 0] }
         let top = rank.first.map { n[$0.id, default: 0] } ?? 0
         let gap = top - (model.me.map { n[$0, default: 0] } ?? 0)
         return Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text(headline(rank, n, top)).font(.headline)
-                if period.isCurrent, top > 0, gap > 0 { Text("你再做 \(gap) 件就追上了").font(.subheadline).foregroundStyle(.tint) }
+                Text(headline(rank, n, top, unit)).font(.headline)
+                if period.isCurrent, top > 0, gap > 0 { Text("你再做 \(unit(gap))就追上了").font(.subheadline).foregroundStyle(.tint) }
             }
             ForEach(rank) { m in
                 let score = n[m.id, default: 0]
@@ -73,7 +74,7 @@ struct RecordsView: View {
                                 Text(m.name)
                                 if top > 0, score == top { Image(systemName: "crown.fill").foregroundStyle(.yellow).accessibilityLabel("第一名") }
                                 Spacer()
-                                Text("\(score) 件").monospacedDigit().foregroundStyle(.secondary)
+                                Text(unit(score)).monospacedDigit().foregroundStyle(.secondary)
                             }
                             Meter(value: score, of: top, color: Palette.color(m.color))
                         }
@@ -81,17 +82,17 @@ struct RecordsView: View {
                     }
                 }
             }
-        } header: { Text("家事競賽") } footer: { Text("完成一件得一分，一起做的每人各得一分。點家人看詳細成績。") }
+        } header: { Text(title) } footer: { Text(note) }
     }
 
-    private func headline(_ rank: [Member], _ n: [String: Int], _ top: Int) -> String {
+    private func headline(_ rank: [Member], _ n: [String: Int], _ top: Int, _ unit: (Int) -> String) -> String {
         let now = period.isCurrent
         guard top > 0 else { return now ? "還沒有人得分，第一件等你來做" : "這段時間沒有紀錄" }
         let first = rank.filter { n[$0.id, default: 0] == top }, names = first.map(\.name).joined(separator: "、")
         if first.count > 1 { return "\(names)並列第一" }
         guard now else { return "\(names)是\(period.name(model.today))冠軍" }
         let second = rank.first { n[$0.id, default: 0] < top }
-        return names + (second.map { "領先 \(top - n[$0.id, default: 0]) 件" } ?? "領先中")
+        return names + (second.map { "領先 \(unit(top - n[$0.id, default: 0]))" } ?? "領先中")
     }
 
     // MARK: 很久沒做了
@@ -120,29 +121,6 @@ struct RecordsView: View {
             }
         }
     }
-
-    // MARK: 最近做完
-
-    @ViewBuilder private func finished(_ from: Day, _ until: Day?) -> some View {
-        let days = Logic.finishedDays(board, from: from, until: until)
-        if days.isEmpty { Section("做完的家事") { Text("這段時間還沒有紀錄").foregroundStyle(.secondary) } }
-        ForEach(days, id: \.day) { day, chores in
-            Section((day == days[0].day ? "做完的家事・" : "") + dayName(day)) {
-                ForEach(chores) { f in
-                    Button { opened = f } label: {
-                        PersonRow(members: board.known(f.people), title: f.chore.title, detail: detailText([f.times.count > 1 ? "\(f.times.count) 次" : "", board.names(f.people)]))
-                    }
-                    .tint(.primary)
-                    .accessibilityHint("更改是誰做的")
-                }
-            }
-        }
-    }
-
-    private func dayName(_ d: Day) -> String {
-        let ago = model.today - d
-        return ago < 2 ? Wording.ago(ago) : "\(Wording.date(d, today: model.today)) \(Wording.weekday(d))"
-    }
 }
 
 /// 一位家人的成績
@@ -161,12 +139,13 @@ private struct MemberScoreView: View {
     var body: some View {
         let r = period.range(model.today), n = counts(period), total = n[person.id, default: 0]
         let mine = Logic.choreCounts(board, member: person.id, from: r.from, until: r.until)
+        let minutes = Logic.memberMinutes(board, from: r.from, until: r.until).minutes[person.id, default: 0]
         let place = board.memberList.filter { n[$0.id, default: 0] > total }.count + 1
         List {
             Section {
                 HStack(spacing: 12) {
                     Avatar(member: person, size: 48)
-                    Text("\(period.name(model.today)) \(total) 件" + (total > 0 ? "・第 \(place) 名" : ""))
+                    Text("\(period.name(model.today)) \(total) 件" + (total > 0 ? "・第 \(place) 名" : "") + (minutes > 0 ? "・\(Wording.duration(minutes))" : ""))
                 }
                 HStack {
                     ForEach([0, -1, -2], id: \.self) { k in
@@ -181,7 +160,7 @@ private struct MemberScoreView: View {
                         HStack {
                             Text(board.chores[c.choreId]?.title ?? Logic.deletedTitle)
                             Spacer()
-                            Text("\(c.count) 次").monospacedDigit().foregroundStyle(.secondary)
+                            Text("\(c.count) 次" + (board.chores[c.choreId]?.minutes.map { "・" + Wording.duration($0 * c.count) } ?? "")).monospacedDigit().foregroundStyle(.secondary)
                         }
                         Meter(value: c.count, of: mine[0].count, color: Palette.color(person.color))
                     }
@@ -227,6 +206,7 @@ struct ChoreLogView: View {
     @Environment(AppModel.self) private var model
     @State private var month = Day.today.monthStart
     @State private var editing = false
+    @State private var opened: Finished?
     var board: Board
     var id: String
 
@@ -265,11 +245,16 @@ struct ChoreLogView: View {
                 if days.isEmpty { Text("這個月沒有做過").foregroundStyle(.secondary) }
                 ForEach(days.keys.sorted(by: >)) { d in
                     let times = all.filter { $0.date == d }.count
-                    PersonRow(members: board.known(days[d]!), title: "\(Wording.monthDay(d)) \(Wording.weekday(d))", detail: detailText([times > 1 ? "\(times) 次" : "", board.names(days[d]!)]))
+                    Button { opened = Logic.finished(board, on: d).first { $0.chore.id == id } } label: {
+                        PersonRow(members: board.known(days[d]!), title: "\(Wording.monthDay(d)) \(Wording.weekday(d))", detail: detailText([times > 1 ? "\(times) 次" : "", board.names(days[d]!)]))
+                    }
+                    .tint(.primary)
+                    .accessibilityHint("更改是誰做的")
                 }
             }
         }
         .sheet(isPresented: $editing) { ChoreEditor(board: board, chore: c) }
+        .finishedSheet($opened, board: board)
         .navigationTitle(c.title)
         .navigationBarTitleDisplayMode(.inline)
     }

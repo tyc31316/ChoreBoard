@@ -43,9 +43,7 @@ struct TodayView: View {
 
     private func header(_ items: [Item]) -> some View {
         let active = items.filter { !$0.off }
-        return HoneyHeader(title: board.chores.isEmpty ? "還沒有家事" : Logic.headline(items), caption: "\(board.familyName)・\(Wording.long(model.today))", board: board) {
-            if items.contains(where: { !$0.done && !$0.off }), !typeSize.isAccessibilitySize { Dog(size: 52) }
-        } below: {
+        return HoneyHeader(title: board.chores.isEmpty ? "還沒有家事" : Logic.headline(items), caption: "\(board.familyName)・\(Wording.long(model.today))") {
             if !active.isEmpty { ProgressBar(items: active, tint: Brand.ink) }
         }
     }

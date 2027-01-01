@@ -21,7 +21,7 @@ struct ChoresView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
             .safeAreaInset(edge: .top, spacing: 0) {
-                HoneyHeader(title: "家事", board: board) {} below: {
+                HoneyHeader(title: "家事") {
                     Picker("分組方式", selection: $by) { ForEach(Grouping.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented)
                 }
             }

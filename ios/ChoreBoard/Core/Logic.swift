@@ -231,6 +231,15 @@ enum Logic {
         done(b, from, until).flatMap(\.doneBys).reduce(into: [:]) { $0[$1, default: 0] += 1 }
     }
 
+    /// 每位家人花了幾分鐘，用家事的「大概多久」加總；一起做的每人都算全部的時間。
+    /// 沒填時間（或已刪除）的家事不算，untimed 是有幾次
+    static func memberMinutes(_ b: Board, from: Day, until: Day? = nil) -> (minutes: [String: Int], untimed: Int) {
+        done(b, from, until).reduce(into: (minutes: [:], untimed: 0)) { out, e in
+            guard let m = b.chores[e.choreId]?.minutes else { out.untimed += 1; return }
+            for id in e.doneBys { out.minutes[id, default: 0] += m }
+        }
+    }
+
     /// 某位家人每項家事各做了幾次，多的在前
     static func choreCounts(_ b: Board, member: String, from: Day, until: Day? = nil) -> [(choreId: String, count: Int)] {
         var order: [String] = [], n: [String: Int] = [:]

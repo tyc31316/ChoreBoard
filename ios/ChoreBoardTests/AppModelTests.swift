@@ -216,4 +216,15 @@ import XCTest
         XCTAssertEqual(Logic.neglected(board(.monthly, every: 2, last: 73), today).count, 1)
         XCTAssertNil(Logic.neglected(board(.monthly, last: nil), today).first?.daysAgo)
     }
+
+    func testMemberMinutes() {
+        let long = add(.daily) { $0.minutes = 60 }, short = add(.daily) { $0.minutes = 5 }, untimed = add(.daily)
+        model.finish(long.entryID(today), by: ["dad"])
+        model.finish(short.entryID(today), by: ["dad", me])
+        model.finish(untimed.entryID(today), by: [me])
+        let r = Logic.memberMinutes(model.board!, from: today)
+        XCTAssertEqual(r.minutes, ["dad": 65, me: 5])
+        XCTAssertEqual(r.untimed, 1)
+        XCTAssertEqual([0, 45, 60, 80].map(Wording.duration), ["0 分", "45 分", "1 小時", "1 小時 20 分"])
+    }
 }
