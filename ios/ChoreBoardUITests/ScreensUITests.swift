@@ -188,7 +188,7 @@ final class ScreensUITests: XCTestCase {
     func testInterval() {
         launch("-demo")
         app.tabBars.buttons["家事"].tap(); app.buttons["加入家事"].tap(); tap("新增家事")
-        type("Plants", into: "例如：洗碗")
+        type("Plants\n", into: "例如：洗碗") // 換行收起鍵盤，不然會蓋住下面的選項
         for _ in 0..<4 where !app.segmentedControls.buttons["每幾天"].isHittable { app.swipeUp() }
         app.segmentedControls.buttons["每幾天"].tap(); see("隔 3 天再做"); shot("80-每幾天")
         let days = app.textFields["天數"]
