@@ -59,9 +59,30 @@ final class ScreensUITests: XCTestCase {
         app.buttons["「洗碗」的其他動作"].tap(); tap("指派給…"); see("今天給誰做"); tap("爸爸"); shot("14-指派"); tap("確定"); see("指派好了")
     }
 
+    func testDarkModeAndLargeText() {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        launch("-demo")
+        see("還沒人做"); shot("50-深色今天")
+        app.tabBars.buttons["紀錄"].tap(); shot("51-深色紀錄")
+        launch("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+        see("還沒人做"); shot("52-大字今天")
+        app.tabBars.buttons["紀錄"].tap(); shot("53-大字紀錄")
+    }
+
+    func testCropper() {
+        launch("-crop")
+        see("調整大頭貼")
+        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.4); shot("60-裁切放大")
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 120, dy: 0))); shot("61-裁切往右拖")
+    }
+
     func testCalendar() {
         launch("-demo")
         app.tabBars.buttons["日曆"].tap(); see("圓點是"); shot("20-日曆")
+        app.buttons["上個月"].firstMatch.exists ? app.buttons["上個月"].firstMatch.tap() : app.swipeRight()
+        shot("21-上個月")
     }
 
     func testRecords() {

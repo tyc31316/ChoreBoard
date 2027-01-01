@@ -179,7 +179,7 @@ struct Stat: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Text(value).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(value).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)

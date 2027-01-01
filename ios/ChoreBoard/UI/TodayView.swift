@@ -80,7 +80,7 @@ struct TodayView: View {
                     }
                 }
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             }
             Section {
                 rows(free, empty: claimed.isEmpty ? "沒有要做的家事" : "都有人認領了")

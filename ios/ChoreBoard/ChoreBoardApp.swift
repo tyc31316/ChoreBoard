@@ -7,7 +7,15 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             // 單元測試只需要一個空的 app 當宿主
-            if NSClassFromString("XCTestCase") == nil { RootView().environment(model) }
+            if NSClassFromString("XCTestCase") == nil {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-crop") {
+                    PhotoCropper(image: Crop.prepare(UIImage(resource: .logo))) { _ in }
+                } else { RootView().environment(model) }
+                #else
+                RootView().environment(model)
+                #endif
+            }
         }
     }
 }
