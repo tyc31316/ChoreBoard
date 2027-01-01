@@ -133,3 +133,82 @@ struct SheetForm<Content: View>: View {
         }
     }
 }
+
+/// 一排可以點的小選項，再點一次就取消。allName 有給的話，最前面多一個代表不限的選項
+struct ChipPicker<Value: Hashable>: View {
+    var options: [Value]
+    @Binding var selection: Value?
+    var allName: String?
+    var name: (Value) -> String
+
+    init(options: [Value], selection: Binding<Value?>, allName: String? = nil, name: @escaping (Value) -> String) {
+        self.options = options; _selection = selection; self.allName = allName; self.name = name
+    }
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 8)], spacing: 8) {
+            if let allName { chip(allName, on: selection == nil) { selection = nil } }
+            ForEach(options, id: \.self) { o in
+                chip(name(o), on: selection == o) { selection = selection == o && allName == nil ? nil : o }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func chip(_ title: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
+            Text(title).font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(on ? Color(.systemBackground) : .primary)
+                .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 40)
+                .background(on ? Color.accentColor : Color(.systemGray5), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// 每個分頁共用的蜂蜜黃頁首，固定在最上面
+struct HoneyHeader<Trailing: View, Below: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var title: String
+    var caption: String?
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var below: Below
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let caption { Text(caption).font(.subheadline) }
+            HStack {
+                Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                trailing
+            }
+            .frame(minHeight: 44)
+            below
+        }
+        .foregroundStyle(Brand.ink)
+        .tint(Brand.ink)
+        // 字太大會把清單擠掉
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 14)
+        .background(Brand.honey, ignoresSafeAreaEdges: .top)
+    }
+}
+
+/// 頁首右邊的「＋」
+struct AddMenu: View {
+    enum Choice: Int, Identifiable { case new, presets; var id: Int { rawValue } }
+    @State private var choice: Choice?
+    var board: Board
+
+    var body: some View {
+        Menu {
+            Button("新增家事", systemImage: "plus") { choice = .new }
+            Button("挑選常見家事", systemImage: "sparkles") { choice = .presets }
+        } label: {
+            Image(systemName: "plus").font(.title2.weight(.semibold)).frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
+        }
+        .accessibilityLabel("加入家事")
+        .sheet(item: $choice) { if $0 == .new { ChoreEditor(board: board, chore: nil) } else { PresetsSheet(board: board) } }
+    }
+}

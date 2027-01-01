@@ -143,14 +143,14 @@ struct WhoAmIView: View {
 }
 
 struct MainView: View {
-    enum Tab { case today, calendar, records, settings }
+    enum Tab { case today, chores, records, settings }
     @State private var tab = Tab.today
     var board: Board
 
     var body: some View {
         TabView(selection: $tab) {
             TodayView(board: board).tabItem { Label("今天", systemImage: "checklist") }.tag(Tab.today)
-            CalendarView(board: board).tabItem { Label("日曆", systemImage: "calendar") }.tag(Tab.calendar)
+            ChoresView(board: board).tabItem { Label("家事", systemImage: "house") }.tag(Tab.chores)
             RecordsView(board: board).tabItem { Label("紀錄", systemImage: "trophy") }.tag(Tab.records)
             SettingsView(board: board).tabItem { Label("設定", systemImage: "gearshape") }.tag(Tab.settings)
         }

@@ -2,12 +2,12 @@ import SwiftUI
 
 struct TodayView: View {
     private enum Sheet: Identifiable {
-        case item(Item), doers(Item), early, presets, newChore
+        case item(Item), doers(Item), pick, presets, newChore
         var id: String {
             switch self {
             case .item(let i): "item" + i.id
             case .doers(let i): "doers" + i.id
-            case .early: "early"
+            case .pick: "pick"
             case .presets: "presets"
             case .newChore: "new"
             }
@@ -32,7 +32,7 @@ struct TodayView: View {
             switch sheet {
             case .item(let i): ItemSheet(board: board, item: i)
             case .doers(let i): DoersSheet(board: board, item: i)
-            case .early: EarlySheet(board: board)
+            case .pick: PickSheet(board: board)
             case .presets: PresetsSheet(board: board)
             case .newChore: ChoreEditor(board: board, chore: nil)
             }
@@ -43,31 +43,12 @@ struct TodayView: View {
 
     private func header(_ items: [Item]) -> some View {
         let active = items.filter { !$0.off }
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("\(board.familyName)・\(Wording.long(model.today))").font(.subheadline)
-                Spacer()
-                Menu {
-                    Button("新增家事", systemImage: "plus") { sheet = .newChore }
-                    Button("挑選常見家事", systemImage: "sparkles") { sheet = .presets }
-                } label: {
-                    Image(systemName: "plus").font(.title2.weight(.semibold)).frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
-                }
-                .accessibilityLabel("加入家事")
-            }
-            HStack {
-                Text(board.chores.isEmpty ? "還沒有家事" : Logic.headline(items)).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if items.contains(where: { !$0.done && !$0.off }), !typeSize.isAccessibilitySize { Dog(size: 56) }
-            }
+        return HoneyHeader(title: board.chores.isEmpty ? "還沒有家事" : Logic.headline(items), caption: "\(board.familyName)・\(Wording.long(model.today))") {
+            if items.contains(where: { !$0.done && !$0.off }), !typeSize.isAccessibilitySize { Dog(size: 52) }
+            AddMenu(board: board)
+        } below: {
             if !active.isEmpty { ProgressBar(items: active, tint: Brand.ink) }
         }
-        .foregroundStyle(Brand.ink)
-        .tint(Brand.ink)
-        // 頁首固定在上面，字太大會把清單擠掉
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .padding(.horizontal, 32).padding(.bottom, 16)
-        .background(Brand.honey, ignoresSafeAreaEdges: .top)
     }
 
     private var empty: some View {
@@ -87,14 +68,14 @@ struct TodayView: View {
         let open = Logic.openItems(items, me: model.me)
         let my = open.filter(mine), free = open.filter(\.assignees.isEmpty), others = open.filter { !mine($0) && !$0.assignees.isEmpty }
         let done = items.filter(\.done), off = items.filter(\.off)
-        let early = !Logic.upcoming(board, model.today).isEmpty
+        let pickable = !Logic.pickable(board, model.today).isEmpty
         return List {
             if open.isEmpty { allDone(didSomething: !done.isEmpty) }
             if !my.isEmpty { Section("輪到你") { ForEach(my, content: row) } }
-            if !free.isEmpty || early {
+            if !free.isEmpty || pickable {
                 Section {
                     ForEach(free, content: row)
-                    if early { Button("提前做之後的家事", systemImage: "calendar.badge.plus") { sheet = .early } }
+                    if pickable { Button("挑幾件來做", systemImage: "hand.tap") { sheet = .pick } }
                 } header: { if !free.isEmpty { Text("還沒人做") } }
             }
             if !others.isEmpty { Section("家人在做") { ForEach(others, content: row) } }
@@ -136,7 +117,7 @@ struct TodayView: View {
                 .buttonStyle(.plain)
                 .disabled(i.off)
                 .accessibilityHint(i.done ? "更改是誰做的" : i.off ? "" : "指派、延後或編輯")
-            action(i)
+            HStack(spacing: 8) { more(i); action(i) }
         }
         .swipeActions(edge: .leading) {
             if !i.done, !i.off {
@@ -169,9 +150,6 @@ struct TodayView: View {
             } else {
                 PersonRow(members: board.known(i.done ? i.doneBys : i.assignees), title: i.chore.title, detail: detail, struck: i.done)
             }
-            if !i.done, !i.off, !i.assignees.isEmpty, !mine(i) {
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-            }
         }
         .frame(minHeight: 40)
         .contentShape(.rect)
@@ -179,7 +157,20 @@ struct TodayView: View {
 
     private func claim(_ i: Item) { Task { await model.claim(i.id) } }
 
-    /// 一列最多一顆按鈕，實心的只有輪到我的「完成」。家人在做的點進去才能完成
+    @ViewBuilder private func more(_ i: Item) -> some View {
+        if !i.done, !i.off {
+            Menu {
+                if i.early { Button("不提前做了", systemImage: "calendar.badge.minus") { model.cancelEarly(i.id) } }
+                else { DeferButtons(item: i, swipe: false) }
+                Button("換人或編輯…", systemImage: "pencil") { sheet = .item(i) }
+            } label: {
+                Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 44).contentShape(.rect)
+            }
+            .accessibilityLabel("「\(i.chore.title)」的其他動作")
+        }
+    }
+
+    /// 一列最多一顆主要按鈕，實心的只有輪到我的「完成」。家人在做的點進去才能完成
     @ViewBuilder private func action(_ i: Item) -> some View {
         if i.off {
             Button("改回今天做") { model.restore(i.id) }.buttonStyle(.bordered)
@@ -285,29 +276,7 @@ private struct DoersSheet: View {
     }
 }
 
-private struct EarlySheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    var board: Board
-
-    var body: some View {
-        SheetForm(title: "提前做") {
-            Section {
-                ForEach(Logic.upcoming(board, model.today)) { i in
-                    Button { dismiss(); model.pullIn(i.id) } label: {
-                        PersonRow(members: board.known(i.assignees), title: i.chore.title,
-                                  detail: Text("原定 \(Wording.monthDay(i.occurrence)) \(Wording.weekday(i.occurrence))"))
-                    }
-                    .tint(.primary)
-                }
-            } footer: { Text("點一下就會排進今天，由你認領。") }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationBackground(Color(.systemGroupedBackground))
-    }
-}
-
-/// 日曆裡改「是誰做的」也用同一個視窗
+/// 紀錄裡改「是誰做的」也用同一個視窗
 extension View {
     func doersSheet(_ item: Binding<Item?>, board: Board) -> some View {
         sheet(item: item) { DoersSheet(board: board, item: $0) }

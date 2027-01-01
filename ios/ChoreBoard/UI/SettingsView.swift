@@ -9,27 +9,21 @@ struct SettingsView: View {
     var board: Board
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    NavigationLink { ChoreListView(board: board) } label: {
-                        LabeledContent { Text("\(ChoreListView.active(board).count) 件") } label: { Label("家事設定", systemImage: "checklist") }
+        List {
+            Section("家人") {
+                ForEach(board.memberList) { m in
+                    Button { editing = Editing(member: m) } label: {
+                        PersonRow(members: [m], title: m.name + (m.id == model.me ? "（我）" : ""))
                     }
+                    .tint(.primary)
                 }
-                Section("家人") {
-                    ForEach(board.memberList) { m in
-                        Button { editing = Editing(member: m) } label: {
-                            PersonRow(members: [m], title: m.name + (m.id == model.me ? "（我）" : ""))
-                        }
-                        .tint(.primary)
-                    }
-                    Button("新增家人", systemImage: "person.badge.plus") { editing = Editing(member: nil) }
-                }
-                if let code = model.code { invite(code) }
-                Section { LeaveButton(title: "離開這個看板") }
+                Button("新增家人", systemImage: "person.badge.plus") { editing = Editing(member: nil) }
             }
-            .navigationTitle("設定")
+            if let code = model.code { invite(code) }
+            Section { LeaveButton(title: "離開這個看板") }
         }
+        .contentMargins(.top, 12, for: .scrollContent)
+        .safeAreaInset(edge: .top, spacing: 0) { HoneyHeader(title: "設定") {} below: {} }
         .sheet(item: $editing) { MemberEditor(board: board, member: $0.member) }
     }
 
@@ -50,55 +44,6 @@ struct SettingsView: View {
         let text = "一起用「歐拉做家事」！家庭代碼：\(Logic.showCode(code))"
         guard let project = FirebaseApp.app()?.options.projectID else { return text }
         return text + "\n沒有裝 app 的話，打開連結後，先「加入主畫面」，再從主畫面打開，輸入代碼：\nhttps://\(project).web.app/#join=\(code)"
-    }
-}
-
-struct ChoreListView: View {
-    private enum Sheet: Identifiable {
-        case edit(Chore), new, presets
-        var id: String { switch self { case .edit(let c): c.id; case .new: "new"; case .presets: "presets" } }
-    }
-
-    @Environment(AppModel.self) private var model
-    @State private var sheet: Sheet?
-    var board: Board
-
-    /// 做完或跳過的一次性家事不用再設定
-    static func active(_ board: Board) -> [Chore] {
-        board.choreList.filter { c in
-            let e = board.entries[c.id]
-            return !(c.rule == .once && (e?.done == true || e?.skipped == true))
-        }.stableSorted { $0.createdAt < $1.createdAt }
-    }
-
-    var body: some View {
-        List {
-            Section {
-                Button("新增家事", systemImage: "plus") { sheet = .new }
-                Button("挑選常見家事", systemImage: "sparkles") { sheet = .presets }
-            }
-            ForEach(Logic.byFrequency(Self.active(board)), id: \.title) { title, chores in
-                Section("\(title)　\(chores.count)") {
-                    ForEach(chores) { c in
-                        Button { sheet = .edit(c) } label: {
-                            let who = board.names(c.assignees)
-                            PersonRow(members: board.known(c.assignees), title: c.title,
-                                      detail: detailText([c.rule == .daily ? "" : Wording.schedule(c, today: model.today), who.isEmpty ? "開放認領" : "固定由\(who)做"]))
-                        }
-                        .tint(.primary)
-                    }
-                }
-            }
-        }
-        .navigationTitle("家事設定")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $sheet) {
-            switch $0 {
-            case .edit(let c): ChoreEditor(board: board, chore: c)
-            case .new: ChoreEditor(board: board, chore: nil)
-            case .presets: PresetsSheet(board: board)
-            }
-        }
     }
 }
 

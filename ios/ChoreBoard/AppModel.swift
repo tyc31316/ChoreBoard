@@ -163,6 +163,25 @@ import Observation
         setEntry(id, "排進今天") { e, _ in e.early = true; e.assignees = [me] }
     }
 
+    /// 一次認領好幾件；之後才到期的就排進今天
+    func take(_ ids: [String]) async {
+        refreshDay()
+        guard let me, let code else { return }
+        do {
+            try requireNetwork()
+            var n = 0
+            for i in ids.compactMap(item) {
+                if i.early {
+                    var e = Entry(i.chore, id: i.id, date: today, assignees: [me])
+                    e.early = true
+                    change(nil, [.save(e)])
+                    n += 1
+                } else if try await store.claim(i.chore, entryID: i.id, by: me, on: today, in: code) { n += 1 }
+            }
+            show(n == ids.count ? "\(n) 件由你來做" : "\(n) 件由你來做，其他的剛剛被認領或做完了")
+        } catch { fail(error) }
+    }
+
     func cancelEarly(_ id: String) { change("不提前做了", [.delete(.entries, id)]) }
 
     func setDoers(_ id: String, _ people: [String]) {
@@ -190,6 +209,15 @@ import Observation
             var c = p.chore
             c.createdAt = now + Double(k)
             return .save(c)
+        })
+    }
+
+    /// 只改區域和時間，排程不重新起算
+    func classify(_ chores: [Chore]) {
+        change("分類好了", chores.compactMap { c in
+            guard var now = board?.chores[c.id], now.area != c.area || now.minutes != c.minutes else { return nil }
+            now.area = c.area; now.minutes = c.minutes
+            return .save(now)
         })
     }
 

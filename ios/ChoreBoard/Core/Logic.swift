@@ -244,6 +244,66 @@ enum Logic {
 
     static func everyText(_ n: Int) -> String { n == 1 ? "每月" : n == 6 ? "每半年" : n == 12 ? "每一年" : "每 \(n) 個月" }
 
+    // MARK: 家事分頁
+
+    /// 做完或跳過的一次性家事不用再管
+    static func activeChores(_ b: Board) -> [Chore] {
+        b.choreList.filter { c in
+            let e = b.entries[c.id]
+            return !(c.rule == .once && (e?.done == true || e?.skipped == true))
+        }.stableSorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// 下一次要做是哪天；今天還沒做完的就是今天
+    static func nextDay(_ b: Board, _ c: Chore, _ today: Day) -> Day? {
+        if let i = todayItems(b, today).first(where: { $0.chore.id == c.id && !$0.done && !$0.skipped }) { return i.snoozed ? today + 1 : today }
+        return c.rule == .daily ? today + 1 : c.nextOccurrence(today)
+    }
+
+    /// 可以挑來做的：今天還沒人認領的（晚了的在前），再來是之後才到期的
+    static func pickable(_ b: Board, _ today: Day) -> [Item] {
+        todayItems(b, today).filter { !$0.done && !$0.off && !$0.early && $0.assignees.isEmpty } + upcoming(b, today)
+    }
+
+    struct Neglected: Identifiable {
+        var chore: Chore
+        /// 沒有做過的紀錄時是 nil
+        var daysAgo: Int?
+        var id: String { chore.id }
+    }
+
+    /// 排定的兩次之間最多隔幾天
+    static func usualGap(_ c: Chore) -> Int? {
+        switch c.rule {
+        case .daily: return 1
+        case .weekly:
+            let d = c.days.sorted()
+            guard let first = d.first else { return nil }
+            return zip(d, d.dropFirst() + [first + 7]).map { $1 - $0 }.max()
+        case .monthly: return 31 * c.every
+        case .once: return nil
+        }
+    }
+
+    /// 超過平常間隔還沒做的，拖得愈久（和平常比）愈前面。從沒做過的從設定那天起算
+    static func neglected(_ b: Board, _ today: Day, limit: Int = 3) -> [Neglected] {
+        let last = Dictionary(b.entryList.filter(\.done).map { ($0.choreId, $0.date) }, uniquingKeysWith: max)
+        return b.choreList.compactMap { c -> (Neglected, Double)? in
+            guard let gap = usualGap(c), let from = last[c.id] ?? c.since else { return nil }
+            let days = today - from
+            // 每天的家事漏一天很平常，不用提醒
+            guard days > max(gap, 2) else { return nil }
+            return (Neglected(chore: c, daysAgo: last[c.id].map { today - $0 }), Double(days) / Double(gap))
+        }.stableSorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
+    }
+
+    /// 某段期間做完的家事，一天一組，新的在前
+    static func finishedDays(_ b: Board, from: Day, until: Day?) -> [(day: Day, items: [Item])] {
+        Dictionary(grouping: done(b, from, until), by: \.date).sorted { $0.key > $1.key }.map { day, list in
+            (day: day, items: list.stableSorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }.map { Item(finished: $0, b.chores[$0.choreId]) })
+        }
+    }
+
     // MARK: 家庭代碼
 
     private static let alphabet = Array("ABCDEFGHJKMNPQRSTUVWXYZ23456789")

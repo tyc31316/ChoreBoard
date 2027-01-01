@@ -54,9 +54,9 @@ final class ScreensUITests: XCTestCase {
         launch("-demo")
         see("還沒人做"); shot("10-今天")
         row("做完").tap(); app.swipeUp(); shot("11-今天下半"); app.swipeDown()
-        row("吸地拖地").tap(); see("今天誰做"); shot("12-其他動作")
+        app.buttons["「吸地拖地」的其他動作"].tap(); see("延到明天"); shot("12-其他動作")
         tap("延到明天"); see("「吸地拖地」延到明天")
-        tap("提前做之後的家事"); see("原定"); shot("13-提前做"); tap("關閉")
+        tap("挑幾件來做"); see("你有多少時間"); tap("15 分內"); row("洗碗").tap(); shot("13-挑家事"); see("我來做這 1 件"); tap("關閉")
         row("洗碗").tap(); see("今天誰做"); tap("爸爸"); shot("14-指派"); tap("確定"); see("指派好了")
         app.buttons["加入家事"].tap(); tap("新增家事"); see("家事名稱"); tap("取消")
     }
@@ -115,31 +115,28 @@ final class ScreensUITests: XCTestCase {
         middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 120, dy: 0))); shot("61-裁切往右拖")
     }
 
-    func testCalendar() {
+    func testChores() {
         launch("-demo")
-        app.tabBars.buttons["日曆"].tap(); see("圓點是"); shot("20-日曆")
-        app.buttons["上個月"].firstMatch.exists ? app.buttons["上個月"].firstMatch.tap() : app.swipeRight()
-        shot("21-上個月")
+        app.tabBars.buttons["家事"].tap(); see("廚房"); shot("20-家事依區域")
+        app.segmentedControls.buttons["時間"].tap(); shot("21-家事依時間")
+        app.segmentedControls.buttons["日期"].tap(); see("今天"); shot("22-家事依日期")
+        app.segmentedControls.buttons["區域"].tap()
+        tap("一次分類好"); see("分類家事"); shot("23-分類"); tap("儲存"); see("分類好了")
+        row("倒垃圾").tap(); see("多久做一次"); shot("24-單一家事"); app.swipeUp(); shot("25-單一家事清單"); app.swipeDown()
+        tap("編輯這件家事"); see("大概多久"); shot("26-編輯家事"); app.segmentedControls.buttons["每週"].tap(); shot("27-每週"); tap("取消")
     }
 
     func testRecords() {
         launch("-demo")
         app.tabBars.buttons["紀錄"].tap(); see("家事競賽"); shot("30-紀錄")
-        app.swipeUp(); shot("31-成績"); app.swipeUp(); shot("32-每項家事")
-        for _ in 0..<4 where !(text("清冷氣濾網").exists && text("清冷氣濾網").isHittable) { app.swipeUp() }
-        text("倒垃圾").exists ? text("倒垃圾").tap() : text("清冷氣濾網").tap()
-        see("這週次數"); shot("33-單一家事"); app.swipeUp(); shot("34-單一家事清單")
+        app.swipeUp(); see("做完的家事"); shot("31-做完的家事"); app.swipeDown()
+        app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("32-上個月")
+        row("爸爸").tap(); see("爸爸的成績"); shot("33-個人成績")
     }
 
     func testSettings() {
         launch("-demo")
         app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("40-設定")
-        text("家事設定").tap(); see("固定由"); shot("41-家事設定")
-        // 清單只會建立看得到的列，要先捲到那裡
-        for _ in 0..<4 where !(text("清冷氣濾網").exists && text("清冷氣濾網").isHittable) { app.swipeUp() }
-        text("清冷氣濾網").tap(); see("下一次是哪個月"); shot("42-編輯家事"); tap("取消")
-        app.swipeDown(); app.swipeDown(); tap("新增家事"); app.segmentedControls.buttons["每週"].tap(); shot("43-每週"); tap("取消")
-        app.navigationBars.buttons.firstMatch.tap()
         text("爸爸").tap(); see("上傳大頭貼"); shot("44-編輯家人")
     }
 }

@@ -39,6 +39,8 @@ enum Demo {
             var c = Chore(id: id, title: title, rule: rule)
             c.since = today.addingMonths(-3)
             c.createdAt = Double(chores.count + 1)
+            // 清冷氣濾網留著不分類
+            if id != "c6" { c = Category.guess(c); c.minutes = c.minutes ?? 15 }
             edit(&c)
             chores.append(c)
         }
@@ -59,6 +61,7 @@ enum Demo {
         }
         finished(4, today, ["m3"])
         finished(7, today - 5, ["m2"])
+        finished(5, today - 73, ["m2"])
         for n in 1...40 {
             finished(0, today - n, [["m1"], ["m2"], ["m1", "m3"]][n % 3])
             if n % 2 == 0 { finished(1, today - n, ["m2"]) }
