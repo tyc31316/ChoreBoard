@@ -55,6 +55,9 @@ struct Chore: Identifiable, Equatable {
     /// 新增或改過時間的家事從那天起算，之前的日子不算漏做
     var since: Day?
     var assignees: [String] = []
+    /// 區域和大概幾分鐘，都可以不填。網頁版不認得，在網頁版編輯家事時會被清掉
+    var area: String?
+    var minutes: Int?
     /// 毫秒
     var createdAt: Double = 0
 
@@ -70,6 +73,7 @@ struct Chore: Identifiable, Equatable {
         since = Day(f.string("since"))
         assignees = f.people("assignees", "assignee")
         createdAt = f.double("createdAt") ?? 0
+        area = f.string("area"); minutes = f.int("minutes")
     }
 
     var fields: Fields {
@@ -78,6 +82,7 @@ struct Chore: Identifiable, Equatable {
             "days": rule == .weekly ? days : [Int](), "monthDay": orNull(monthDay), "every": every,
             "start": orNull(start?.key), "date": orNull(date?.key),
             "assignees": assignees, "assignee": orNull(assignees.first), "createdAt": Int(createdAt),
+            "area": orNull(area), "minutes": orNull(minutes),
         ]
     }
 }

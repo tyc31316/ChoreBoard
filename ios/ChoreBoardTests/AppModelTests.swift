@@ -66,11 +66,11 @@ import XCTest
         XCTAssertEqual(model.item(id)?.skipped, true)
     }
 
-    func testPullInEarly() {
+    func testPullInEarly() async {
         let c = add(.weekly) { $0.days = [(self.today + 2).weekday]; $0.assignees = ["dad"] }
         let id = c.entryID(today + 2)
         XCTAssertEqual(Logic.upcoming(model.board!, today).map(\.id), [id])
-        model.pullIn(id)
+        await model.take([id])
         XCTAssertEqual(Logic.todayItems(model.board!, today).map(\.id), [id])
         XCTAssertEqual(entry(id)?.assignees, [me])
         model.cancelEarly(id)
@@ -132,5 +132,41 @@ import XCTest
         context.draw(out.cgImage!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         XCTAssertLessThan(pixel[0], 30)
         XCTAssertGreaterThan(pixel[2], 200)
+    }
+
+    func testTakeSeveral() async {
+        let now = add(.daily), later = add(.once) { $0.date = .today + 3 }
+        XCTAssertEqual(Logic.pickable(model.board!, today).map(\.chore.id), [now.id, later.id])
+        await model.take([now.entryID(today), later.id])
+        XCTAssertEqual(Logic.todayItems(model.board!, today).map(\.assignees), [[me], [me]])
+        XCTAssertEqual(entry(later.id)?.early, true)
+        XCTAssertTrue(Logic.pickable(model.board!, today).isEmpty)
+    }
+
+    func testClassifyKeepsPlan() {
+        var c = add(.weekly) { $0.days = [1]; $0.since = .today - 9 }
+        let since = c.since
+        c.area = "廚房"; c.minutes = 15
+        model.classify([c])
+        XCTAssertEqual(model.board?.chores[c.id]?.area, "廚房")
+        XCTAssertEqual(model.board?.chores[c.id]?.minutes, 15)
+        XCTAssertEqual(model.board?.chores[c.id]?.since, since)
+    }
+
+    func testNeglected() {
+        func board(_ rule: Repeat, days: [Int] = [], every: Int = 1, last: Int?) -> Board {
+            var b = Board(), c = Chore(id: "c", title: "x", rule: rule)
+            c.days = days; c.every = every; c.since = today - 200
+            b.chores["c"] = c
+            if let last { var e = Entry(c, id: "e", date: today - last); e.finish(by: []); b.entries["e"] = e }
+            return b
+        }
+        XCTAssertEqual(Logic.neglected(board(.weekly, days: [1], last: 7), today).count, 0)
+        XCTAssertEqual(Logic.neglected(board(.weekly, days: [1], last: 8), today).first?.daysAgo, 8)
+        XCTAssertEqual(Logic.neglected(board(.weekly, days: [1, 4], last: 5), today).count, 1)
+        XCTAssertEqual(Logic.neglected(board(.daily, last: 2), today).count, 0)
+        XCTAssertEqual(Logic.neglected(board(.monthly, every: 2, last: 62), today).count, 0)
+        XCTAssertEqual(Logic.neglected(board(.monthly, every: 2, last: 73), today).count, 1)
+        XCTAssertNil(Logic.neglected(board(.monthly, last: nil), today).first?.daysAgo)
     }
 }

@@ -20,7 +20,7 @@ struct TodayWidgetView: View {
 
     private func content(_ limit: Int) -> some View {
         let items = entry.items, active = items.filter { !$0.off }, open = Logic.openItems(items, me: entry.me)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: large ? 8 : 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(Logic.headline(items)).font(.headline).widgetAccentable()
                 Spacer()
@@ -35,7 +35,7 @@ struct TodayWidgetView: View {
             }
             VStack(spacing: large ? 10 : 6) { ForEach(open.prefix(limit), content: row) }
             Spacer(minLength: 0)
-            if large, open.count > limit { Text("還有 \(open.count - limit) 件").font(.caption).foregroundStyle(.secondary) }
+            if open.count > limit { Text("還有 \(open.count - limit) 件").font(.caption).foregroundStyle(.secondary) }
         }
         .lineLimit(1)
     }
@@ -56,7 +56,7 @@ struct TodayWidgetView: View {
             }
             Spacer(minLength: 0)
             if i.assignees.isEmpty, !i.early {
-                WidgetButton(title: "我來做", chore: i.chore.title, filled: true, intent: ClaimChoreIntent(i.id))
+                WidgetButton(title: "我來做", chore: i.chore.title, filled: false, intent: ClaimChoreIntent(i.id))
             } else {
                 WidgetButton(title: "完成", chore: i.chore.title, filled: entry.me.map(i.assignees.contains) ?? false, intent: FinishChoreIntent(i.id))
             }

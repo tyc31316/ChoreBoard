@@ -11,6 +11,8 @@ struct ChoreEditor: View {
     @State private var start: Day?
     @State private var date: Date
     @State private var people: Set<String>
+    @State private var area: String?
+    @State private var minutes: Int?
     @State private var deleting = false
     var board: Board
     var chore: Chore?
@@ -25,6 +27,8 @@ struct ChoreEditor: View {
         _start = State(initialValue: chore?.start)
         _date = State(initialValue: (chore?.date ?? .today).date)
         _people = State(initialValue: Set(chore?.assignees ?? []))
+        _area = State(initialValue: chore?.area)
+        _minutes = State(initialValue: chore?.minutes)
     }
 
     private var trimmed: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -38,6 +42,8 @@ struct ChoreEditor: View {
             Section("家事名稱") {
                 TextField("例如：洗碗", text: $title).onChange(of: title) { title = String(title.prefix(40)) }
             }
+            Section("區域") { ChipPicker(options: Category.areas, selection: $area) { $0 } }
+            Section("大概多久") { ChipPicker(options: Category.minutes, selection: $minutes, name: Category.time) }
             Section("多久做一次") {
                 Picker("多久做一次", selection: $rule) {
                     Text("每天").tag(Repeat.daily); Text("每週").tag(Repeat.weekly)
@@ -96,6 +102,7 @@ struct ChoreEditor: View {
         var c = Chore(id: chore?.id ?? Logic.newCode(), title: trimmed, rule: rule)
         c.assignees = board.ordered(people)
         c.createdAt = chore?.createdAt ?? 0
+        c.area = area; c.minutes = minutes
         switch rule {
         case .daily: break
         case .weekly: c.days = days.sorted { ($0 + 6) % 7 < ($1 + 6) % 7 } // 星期一開頭，和網頁版存的順序一樣
