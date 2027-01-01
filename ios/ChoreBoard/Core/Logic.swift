@@ -77,6 +77,18 @@ struct Slot: Equatable {
 }
 
 extension Board {
+    /// 只留某一區或某一件家事，紀錄跟著篩
+    func only(area: String?, chore: String?) -> Board {
+        guard area != nil || chore != nil else { return self }
+        var b = self
+        b.chores = chores.filter { (area == nil || ($1.area ?? Logic.noArea) == area) && (chore == nil || $0 == chore) }
+        b.entries = entries.filter { e in
+            if let c = chores[e.value.choreId] { return b.chores[c.id] != nil }
+            return chore == nil && area == Logic.noArea // 已刪除的家事
+        }
+        return b
+    }
+
     /// 上次做完或跳過是哪天，只看 before 之前的
     func last(_ c: Chore, before: Day? = nil) -> Day? {
         entries.values.lazy.filter { $0.choreId == c.id && ($0.done || $0.skipped) && (before == nil || $0.date < before!) }.map(\.date).max()
@@ -346,6 +358,59 @@ enum Logic {
             if !items.isEmpty { out.append(DayRate(day: today, done: items.filter(\.done).count, total: items.count)) }
         }
         return out.sorted { $0.day < $1.day }
+    }
+
+    enum Measure { case count, minutes }
+
+    /// 家事沒有選區域時顯示的名稱
+    static let noArea = "沒分區"
+
+    /// 某段期間做完的紀錄，member 有給就只看那個人做的
+    static func records(_ b: Board, from: Day, until: Day, member: String? = nil) -> [Entry] {
+        done(b, from, until).filter { member == nil || $0.doneBys.contains(member!) }
+    }
+
+    /// 加總「大概多久」；一起做的只算一次。untimed 是沒填時間的有幾次
+    static func minutes(_ b: Board, _ list: [Entry]) -> (total: Int, untimed: Int) {
+        let known = list.compactMap { b.chores[$0.choreId]?.minutes }
+        return (known.reduce(0, +), list.count - known.count)
+    }
+
+    /// 依日期、區域或家事加總，再分成每位家人的份；一起做的平分，加起來才會等於總數。
+    /// 不知道是誰做的放在空字串。只看一個人時，那個人算全部
+    static func breakdown<K: Hashable>(_ b: Board, _ list: [Entry], _ measure: Measure, member: String?, by key: (Entry) -> K) -> [K: [String: Double]] {
+        list.reduce(into: [:]) { out, e in
+            let n = measure == .count ? 1 : Double(b.chores[e.choreId]?.minutes ?? 0)
+            let known = e.doneBys.filter { b.members[$0] != nil }
+            let people = member.map { [$0] } ?? (known.isEmpty ? [""] : known)
+            for p in people { out[key(e), default: [:]][p, default: 0] += n / Double(people.count) }
+        }
+    }
+
+    /// 平均最多件的星期幾。少於兩週、紀錄太少或有兩天一樣多就不說
+    static func busiestWeekday(_ list: [Entry], from: Day, until: Day) -> (weekday: Int, mean: Double)? {
+        guard until - from >= 14, list.count >= 10 else { return nil }
+        var days: [Int: Int] = [:], n: [Int: Int] = [:]
+        for d in from.number..<until.number { days[Day(number: d).weekday, default: 0] += 1 }
+        for e in list { n[e.date.weekday, default: 0] += 1 }
+        let means = days.map { (weekday: $0, mean: Double(n[$0, default: 0]) / Double($1)) }.sorted { $0.mean > $1.mean }
+        guard means.count > 1, means[0].mean > means[1].mean else { return nil }
+        return means[0]
+    }
+
+    /// 幾乎都由同一個人做的家事（至少 4 次、75% 以上），挑次數最多的。本來就指定由那個人負責的不算
+    static func soloChore(_ b: Board, _ list: [Entry]) -> (chore: Chore, member: Member, percent: Int)? {
+        guard b.members.count > 1 else { return nil }
+        var best: (chore: Chore, member: Member, percent: Int)?, most = 3
+        for c in b.choreList {
+            let times = list.filter { $0.choreId == c.id }
+            guard times.count > most else { continue }
+            for m in b.memberList where c.assignees != [m.id] {
+                let p = percent(times.filter { $0.doneBys.contains(m.id) }.count, times.count)
+                if p >= 75, most < times.count { best = (c, m, p); most = times.count }
+            }
+        }
+        return best
     }
 
     /// 某位家人每項家事各做了幾次，多的在前

@@ -248,14 +248,15 @@ final class ScreensUITests: XCTestCase {
 
     func testRecords() {
         launch("-demo")
-        app.tabBars.buttons["紀錄"].tap(); see("每天完成度"); shot("30-紀錄")
-        app.segmentedControls.buttons.element(boundBy: 2).tap()
-        see("件裡做完"); shot("30b-上個月完成度")
-        app.segmentedControls.buttons["這週"].tap(); shot("30c-這週完成度")
-        app.segmentedControls.buttons["這個月"].tap()
-        app.swipeUp(); see("比時間"); shot("31-比時間"); app.swipeDown()
-        app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("32-上個月")
-        row("爸爸").tap(); see("爸爸的成績"); shot("33-個人成績")
+        app.tabBars.buttons["紀錄"].tap(); see("完成度"); see("家人比件數"); shot("30-紀錄")
+        app.swipeUp(); see("都在忙哪一區"); shot("31-紀錄下半"); app.swipeUp(); shot("31b-紀錄最下面")
+        for _ in 0..<3 { app.swipeDown() }
+        row("時間").tap(); see("家人比時間"); shot("32-比時間")
+        row("爸爸").tap(); see("篩選家人：爸爸"); shot("33-只看爸爸")
+        tap("篩選區域：全部"); tap("廚房"); see("篩選區域：廚房"); shot("33b-爸爸在廚房")
+        tap("清除篩選"); see("篩選家人：全部")
+        row("件數").tap(); app.segmentedControls.buttons["7 天"].tap(); shot("33c-七天件數")
+        tap("篩選家事：全部"); tap("洗碗"); app.swipeUp(); tap("看「洗碗」每次是誰做的"); see("多久做一次")
         // 逐件清單拿掉後，從單一家事的每日紀錄改是誰做的
         app.tabBars.buttons["家事"].tap()
         for _ in 0..<4 where !row("澆花").isHittable { app.swipeUp() }

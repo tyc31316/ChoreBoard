@@ -388,4 +388,55 @@ import XCTest
         XCTAssertEqual(rates([interval]), ["2:0/1", "0:0/1"])
         XCTAssertEqual(Logic.percent(199, 200), 99)
     }
+
+    func testRecordFilters() {
+        let kitchen = add(.daily) { $0.area = "廚房"; $0.minutes = 20 }, other = add(.daily)
+        model.finish(kitchen.entryID(today), by: ["dad", me])
+        model.finish(other.entryID(today), by: [me])
+        let b = model.board!
+        func list(_ b: Board, _ member: String? = nil) -> [Entry] { Logic.records(b, from: today - 6, until: today + 1, member: member) }
+        XCTAssertEqual(list(b).count, 2)
+        XCTAssertEqual(list(b, "dad").count, 1)
+        // 一起做的平分，加起來等於總數；只看一個人時算全部
+        XCTAssertEqual(Logic.breakdown(b, list(b), .count, member: nil) { $0.date }, [today: ["dad": 0.5, me: 1.5]])
+        XCTAssertEqual(Logic.breakdown(b, list(b, "dad"), .minutes, member: "dad") { $0.choreId }, [kitchen.id: ["dad": 20]])
+        XCTAssertEqual(Logic.minutes(b, list(b)).total, 20)
+        XCTAssertEqual(Logic.minutes(b, list(b)).untimed, 1)
+        XCTAssertEqual(list(b.only(area: "廚房", chore: nil)).map(\.choreId), [kitchen.id])
+        XCTAssertEqual(list(b.only(area: Logic.noArea, chore: nil)).map(\.choreId), [other.id])
+        XCTAssertEqual(list(b.only(area: nil, chore: other.id)).map(\.choreId), [other.id])
+    }
+
+    func testRecordPeriods() {
+        typealias P = RecordsView.Period
+        func day(_ m: Int, _ d: Int) -> Day { Day(year: 2027, month: m, day: d) }
+        XCTAssertEqual(P.days(7).range(day(3, 10)).from, day(3, 4))
+        XCTAssertEqual(P.days(7).previous(day(3, 10))?.from, day(2, 25))
+        XCTAssertEqual(P.days(7).previous(day(3, 10))?.until, day(3, 4))
+        // 3/1 往前兩個 30 天，剛好還在已載入的範圍
+        XCTAssertEqual(P.days(30).previous(day(3, 1))?.from, day(1, 1))
+        XCTAssertEqual(P.month(0).previous(day(3, 10))?.until, day(2, 11))
+        XCTAssertEqual(P.month(0).previous(day(3, 31))?.until, day(3, 1))
+        XCTAssertNil(P.month(-2).previous(day(3, 10)))
+    }
+
+    func testFindings() {
+        var b = Board()
+        for id in ["a", "b"] { b.members[id] = Member(id: id, name: id, color: "") }
+        let c = Chore(id: "c", title: "x", rule: .daily)
+        b.chores["c"] = c
+        for n in 0..<14 {
+            var e = Entry(c, id: "e\(n)", date: today - n)
+            e.finish(by: [n < 2 ? "b" : "a"])
+            b.entries[e.id] = e
+        }
+        var extra = Entry(c, id: "x", date: today); extra.finish(by: ["a"]); b.entries["x"] = extra
+        let list = Logic.records(b, from: today - 13, until: today + 1)
+        XCTAssertEqual(Logic.busiestWeekday(list, from: today - 13, until: today + 1)?.weekday, today.weekday)
+        XCTAssertNil(Logic.busiestWeekday(list, from: today - 6, until: today + 1))
+        XCTAssertEqual(Logic.soloChore(b, list)?.member.id, "a")
+        XCTAssertEqual(Logic.soloChore(b, list)?.percent, 86)
+        b.chores["c"]!.assignees = ["a"]
+        XCTAssertNil(Logic.soloChore(b, list))
+    }
 }

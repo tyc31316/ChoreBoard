@@ -1,41 +1,70 @@
 import SwiftUI
 
+/// 一打開是全家的比較；期間、家人、區域、家事都可以篩，整頁跟著變
 struct RecordsView: View {
     enum Period: Hashable {
-        case week, month(Int) // 0 是這個月，-1 是上個月
-        static let all: [Period] = [.week, .month(0), .month(-1), .month(-2)]
-        var isCurrent: Bool { self == .week || self == .month(0) }
+        case days(Int), month(Int) // month 的 0 是這個月，-1 是上個月
+        static let all: [Period] = [.days(7), .days(30), .month(0), .month(-1), .month(-2)]
+        var isCurrent: Bool { if case .month(let n) = self { n == 0 } else { true } }
 
-        func range(_ today: Day) -> (from: Day, until: Day?) {
+        func range(_ today: Day) -> (from: Day, until: Day) {
             switch self {
-            case .week: (today.weekStart, nil)
+            case .days(let n): (today - (n - 1), today + 1)
             case .month(let n): (today.addingMonths(n), today.addingMonths(n + 1))
+            }
+        }
+        /// 拿來比的前一段。這個月還沒過完，只比到上個月的同一天；再之前的紀錄沒有載入，不比
+        func previous(_ today: Day) -> (from: Day, until: Day, name: String)? {
+            switch self {
+            case .days(let n): return (today - (2 * n - 1), today - (n - 1), "前 \(n) 天")
+            case .month(0):
+                let from = today.addingMonths(-1)
+                return (from, min(from + today.day, today.monthStart), "上個月同期")
+            case .month(-1): return (today.addingMonths(-2), today.addingMonths(-1), "\(today.addingMonths(-2).month)月")
+            case .month: return nil
             }
         }
         func name(_ today: Day) -> String {
             switch self {
-            case .week: "這週"
-            case .month(0): "這個月"
+            case .days(let n): "\(n) 天"
             case .month(let n): "\(today.addingMonths(n).month)月"
             }
         }
     }
 
+    enum Metric: Hashable {
+        case rate, count, minutes
+        var measure: Logic.Measure { self == .minutes ? .minutes : .count }
+    }
+
+    private struct Filter: Hashable { var member: String?, area: String?, chore: String? }
+    private struct Link: Hashable { var id: String }
+
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
-    private struct Person: Hashable { var id: String }
-    @State private var period = Period.month(0)
+    @State private var period = Period.days(30)
+    @State private var filter = Filter()
+    @State private var chosen = Metric.rate
     var board: Board
 
+    /// 完成度是全家合計，只看一個人時改看件數
+    private var metric: Metric { filter.member != nil && chosen == .rate ? .count : chosen }
+
     var body: some View {
-        let r = period.range(model.today), time = Logic.memberMinutes(board, from: r.from, until: r.until)
+        let shown = board.only(area: filter.area, chore: filter.chore)
         NavigationStack {
             List {
-                CompletionChart(period: period, board: board, today: model.today)
-                race("比件數", Logic.memberCounts(board, from: r.from, until: r.until), note: "完成一件得一分，一起做的每人各得一分。點家人看詳細成績。") { "\($0) 件" }
-                race("比時間", time.minutes, note: "用每件家事的「大概多久」加總，一起做的每人都算全部的時間。"
-                     + (time.untimed > 0 ? "有 \(time.untimed) 次的家事沒填時間，沒有算進去。" : ""), unit: Wording.duration)
-                if period.isCurrent { neglected }
+                Section {
+                    tiles(shown)
+                    DailyChart(period: period, metric: metric, board: shown, member: filter.member)
+                        .id("\(period)\(filter)\(metric)") // 換了篩選就不再停在之前點的那天
+                } footer: { Text(chartNote(shown)) }
+                race(shown)
+                if let id = filter.chore {
+                    Section { NavigationLink("看「\(board.chores[id]?.title ?? Logic.deletedTitle)」每次是誰做的", value: Link(id: id)) }
+                } else { groups(shown) }
+                findings(shown)
+                if period.isCurrent, filter.member == nil { neglected(shown) }
             }
             .contentMargins(.top, 12, for: .scrollContent)
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -44,19 +73,134 @@ struct RecordsView: View {
                         ForEach(Period.all, id: \.self) { Text($0.name(model.today)).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    filters
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Person.self) { p in
-                if let m = board.members[p.id] { MemberScoreView(board: board, person: m, period: period) }
-            }
+            .navigationDestination(for: Link.self) { ChoreLogView(board: board, id: $0.id) }
         }
     }
 
-    // MARK: 家事競賽
+    private func set(_ edit: (inout Filter) -> Void) {
+        var f = filter
+        edit(&f)
+        withAnimation { filter = f }
+    }
 
-    /// 比件數和比時間長得一樣，只差分數的寫法
-    private func race(_ title: String, _ n: [String: Int], note: String, unit: @escaping (Int) -> String) -> some View {
+    // MARK: 篩選
+
+    private var filters: some View {
+        let used = Set(board.chores.values.map { $0.area ?? Logic.noArea })
+        let areas = Category.areas.filter(used.contains) + used.subtracting(Category.areas).sorted()
+        let chores = board.choreList.filter { filter.area == nil || ($0.area ?? Logic.noArea) == filter.area }
+        return ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                if filter != Filter() {
+                    Button { set { $0 = Filter() } } label: {
+                        Image(systemName: "xmark").font(.subheadline.weight(.semibold)).frame(width: 34, height: 34).background(Brand.ink.opacity(0.1), in: .circle)
+                    }
+                    .accessibilityLabel("清除篩選")
+                }
+                chip("家人", filter.member.flatMap { board.members[$0]?.name }, board.memberList.map { ($0.id, $0.name) }, filter.member) { id in set { $0.member = id } }
+                chip("區域", filter.area, areas.map { ($0, $0) }, filter.area) { a in
+                    set { $0.area = a; $0.chore = nil }
+                }
+                chip("家事", filter.chore.flatMap { board.chores[$0]?.title }, chores.map { ($0.id, $0.title) }, filter.chore) { id in set { $0.chore = id } }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func chip(_ title: String, _ value: String?, _ options: [(id: String, name: String)], _ now: String?, _ pick: @escaping (String?) -> Void) -> some View {
+        Menu {
+            Picker(title, selection: Binding<String?>(get: { now }, set: { pick($0) })) {
+                Text("全部").tag(String?.none)
+                ForEach(options, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(value ?? title).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(value == nil ? Brand.ink : Brand.honey)
+            .padding(.horizontal, 14).frame(minHeight: 34)
+            .background(value == nil ? Brand.ink.opacity(0.1) : Brand.ink, in: .capsule)
+        }
+        .accessibilityLabel("篩選\(title)：\(value ?? "全部")")
+    }
+
+    // MARK: 總覽
+
+    /// 三個數字，點了就換下面的圖表
+    private func tiles(_ b: Board) -> some View {
+        let today = model.today, r = period.range(today), old = period.previous(today)
+        let list = Logic.records(b, from: r.from, until: r.until, member: filter.member)
+        let before = old.map { Logic.records(b, from: $0.from, until: $0.until, member: filter.member) } ?? []
+        let minutes = Logic.minutes(b, list).total
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            if filter.member == nil {
+                // 今天還沒過完，不算進總計；只有今天的話就先看今天
+                let rates = Logic.completion(b, from: r.from, until: r.until, today: today), past = rates.filter { $0.day < today }
+                let sum = past.isEmpty ? rates : past
+                let done = sum.map(\.done).reduce(0, +), total = sum.map(\.total).reduce(0, +)
+                tile(.rate, "完成度", total == 0 ? "—" : "\(Logic.percent(done, total))%", "\(done)／\(total) 件")
+            }
+            tile(.count, "件數", "\(list.count)", change(list.count, before.count, before.isEmpty) { "\($0) 件" })
+            tile(.minutes, "時間", short(minutes), change(minutes, Logic.minutes(b, before).total, before.isEmpty, short))
+        }
+        .padding(.vertical, 4)
+        .listRowSeparator(.hidden)
+    }
+
+    private func short(_ m: Int) -> String {
+        m < 60 ? "\(m) 分" : (Double(m) / 60).formatted(.number.precision(.fractionLength(0...1))) + " 小時"
+    }
+
+    private func change(_ now: Int, _ before: Int, _ unknown: Bool, _ unit: (Int) -> String) -> String {
+        unknown ? " " : now == before ? "一樣" : (now > before ? "多 " : "少 ") + unit(abs(now - before))
+    }
+
+    private func tile(_ m: Metric, _ name: String, _ value: String, _ detail: String) -> some View {
+        let on = metric == m
+        return Button { withAnimation { chosen = m } } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.caption.weight(.medium)).foregroundStyle(on ? Brand.ink : .secondary)
+                Text(value).font(.title2.bold()).monospacedDigit().foregroundStyle(on ? Brand.ink : .primary)
+                Text(detail).font(.caption).foregroundStyle(on ? Brand.ink : .secondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(on ? Brand.honey : Color(.systemGray6), in: .rect(cornerRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func chartNote(_ b: Board) -> String {
+        let r = period.range(model.today)
+        var out = period.previous(model.today).map { ["多或少是和\($0.name)比。"] } ?? []
+        switch metric {
+        case .rate: out.append("完成度是全家合計，到昨天為止。跳過的不算，晚做的算在做完的那天。")
+        case .count: if filter.member == nil { out.append("一起做的算一件，顏色平分。") }
+        case .minutes:
+            let n = Logic.minutes(b, Logic.records(b, from: r.from, until: r.until, member: filter.member)).untimed
+            out.append("用每件家事的「大概多久」加總。" + (n > 0 ? "有 \(n) 次沒填時間，沒有算進去。" : ""))
+        }
+        return out.joined()
+    }
+
+    // MARK: 家人比一比
+
+    private func race(_ b: Board) -> some View {
+        let r = period.range(model.today), timed = metric == .minutes
+        let counts = Logic.memberCounts(b, from: r.from, until: r.until), minutes = Logic.memberMinutes(b, from: r.from, until: r.until).minutes
+        let n = timed ? minutes : counts
+        let unit: (Int) -> String = { timed ? Wording.duration($0) : "\($0) 件" }
         let rank = board.memberList.stableSorted { n[$0.id, default: 0] > n[$1.id, default: 0] }
         let top = rank.first.map { n[$0.id, default: 0] } ?? 0
         let gap = top - (model.me.map { n[$0, default: 0] } ?? 0)
@@ -65,23 +209,54 @@ struct RecordsView: View {
                 Text(headline(rank, n, top, unit)).font(.headline)
                 if period.isCurrent, top > 0, gap > 0 { Text("你再做 \(unit(gap))就追上了").font(.subheadline).foregroundStyle(.tint) }
             }
-            ForEach(rank) { m in
-                let score = n[m.id, default: 0]
-                NavigationLink(value: Person(id: m.id)) {
-                    HStack(spacing: 12) {
-                        AvatarSlot(members: [m])
-                        VStack(alignment: .leading, spacing: 6) {
-                            ScoreLine(score: unit(score)) {
-                                Text(m.name)
-                                if top > 0, score == top { Image(systemName: "crown.fill").foregroundStyle(.yellow).accessibilityLabel("第一名") }
+            .listRowSeparator(.hidden)
+            if typeSize.isAccessibilitySize || rank.count > 5 {
+                ForEach(rank) { m in
+                    person(m) {
+                        HStack(spacing: 12) {
+                            AvatarSlot(members: [m])
+                            VStack(alignment: .leading, spacing: 6) {
+                                ScoreLine(score: unit(n[m.id, default: 0])) { Text(m.name) }
+                                StackBar(parts: [(Palette.color(m.color), Double(n[m.id, default: 0]))], of: Double(top))
                             }
-                            Meter(value: score, of: top, color: Palette.color(m.color))
                         }
-                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     }
                 }
+            } else {
+                HStack(alignment: .bottom, spacing: 12) {
+                    ForEach(rank) { m in
+                        let score = n[m.id, default: 0]
+                        person(m) {
+                            VStack(spacing: 6) {
+                                Image(systemName: "crown.fill").font(.subheadline).foregroundStyle(.yellow).opacity(top > 0 && score == top ? 1 : 0).accessibilityHidden(true)
+                                Avatar(member: m, size: 44)
+                                UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8).fill(Palette.color(m.color))
+                                    .frame(height: 6 + 84 * CGFloat(score) / CGFloat(max(top, 1)))
+                                Text(m.name).font(.subheadline.weight(.semibold))
+                                Text(unit(score)).font(.subheadline).monospacedDigit()
+                                Text(timed ? "\(counts[m.id, default: 0]) 件" : Wording.duration(minutes[m.id, default: 0])).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                            .frame(maxWidth: 110)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 4)
             }
-        } header: { Text(title) } footer: { Text(note) }
+        } header: { Text(timed ? "家人比時間" : "家人比件數") } footer: {
+            Text("點家人只看那個人，再點一次看全家。一起做的每人都算。")
+        }
+    }
+
+    /// 點了就只看這位家人
+    private func person(_ m: Member, @ViewBuilder _ label: () -> some View) -> some View {
+        let on = filter.member == m.id
+        return Button { set { $0.member = on ? nil : m.id } } label: { label().contentShape(.rect) }
+            .buttonStyle(.plain)
+            .opacity(filter.member == nil || on ? 1 : 0.35)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
     private func headline(_ rank: [Member], _ n: [String: Int], _ top: Int, _ unit: (Int) -> String) -> String {
@@ -94,9 +269,65 @@ struct RecordsView: View {
         return names + (second.map { "領先 \(unit(top - n[$0.id, default: 0]))" } ?? "領先中")
     }
 
+    // MARK: 都在做什麼
+
+    private struct Slice: Identifiable { var id: String, name: String, parts: [String: Double], total: Double }
+
+    /// 先看區域，點進去看那一區的家事，再點就只看那件家事。只列前幾名，不列全部
+    @ViewBuilder private func groups(_ b: Board) -> some View {
+        let r = period.range(model.today), list = Logic.records(b, from: r.from, until: r.until, member: filter.member)
+        let areas = Logic.breakdown(b, list, metric.measure, member: filter.member) { b.chores[$0.choreId]?.area ?? Logic.noArea }
+        let byArea = filter.area == nil && areas.count > 1
+        let sums = byArea ? areas : Logic.breakdown(b, list, metric.measure, member: filter.member) { b.chores[$0.choreId] == nil ? "" : $0.choreId }
+        let all = sums.map { k, v in
+            Slice(id: k, name: byArea ? k : b.chores[k]?.title ?? Logic.deletedTitle, parts: v, total: v.values.reduce(0, +))
+        }.filter { $0.total > 0 }.sorted { $0.total != $1.total ? $0.total > $1.total : $0.id < $1.id }
+        if !all.isEmpty {
+            Section {
+                ForEach(all.prefix(6)) { g in
+                    Button {
+                        if byArea { set { $0.area = g.id } } else if b.chores[g.id] != nil { set { $0.chore = g.id } }
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ScoreLine(score: metric == .minutes ? Wording.duration(Int(g.total.rounded())) : "\(Int(g.total.rounded())) 件") { Text(g.name) }
+                                StackBar(parts: board.memberList.map { (Palette.color($0.color), g.parts[$0.id] ?? 0) } + [(Color(.systemGray3), g.parts[""] ?? 0)], of: all[0].total)
+                            }
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                }
+            } header: { Text(byArea ? "都在忙哪一區" : "最常做的家事") } footer: {
+                Text("點一列看得更細。" + (filter.member == nil ? "顏色是誰做的，和上面的家人同色。" : "") + (all.count > 6 ? "只列前 6 名，另外還有 \(all.count - 6) 項。" : ""))
+            }
+        }
+    }
+
+    // MARK: 小發現
+
+    @ViewBuilder private func findings(_ b: Board) -> some View {
+        let r = period.range(model.today), list = Logic.records(b, from: r.from, until: r.until, member: filter.member)
+        let day = Logic.busiestWeekday(list, from: r.from, until: min(r.until, model.today + 1))
+        let solo = filter.member == nil ? Logic.soloChore(b, list) : nil
+        if day != nil || solo != nil {
+            Section("小發現") {
+                if let day {
+                    Label("星期\(Wording.weekdays[day.weekday])最忙，平均 \(day.mean.formatted(.number.precision(.fractionLength(0...1)))) 件", systemImage: "calendar")
+                }
+                if let solo {
+                    Label("「\(solo.chore.title)」有 \(solo.percent)% 是\(solo.member.name)做的", systemImage: "person.fill.checkmark")
+                }
+            }
+        }
+    }
+
     // MARK: 很久沒做了
 
-    @ViewBuilder private var neglected: some View {
+    @ViewBuilder private func neglected(_ board: Board) -> some View {
         let list = Logic.neglected(board, model.today)
         if !list.isEmpty {
             Section("很久沒做了") {
@@ -136,65 +367,24 @@ private struct ScoreLine<Label: View>: View {
     }
 }
 
-/// 一位家人的成績
-private struct MemberScoreView: View {
-    typealias Period = RecordsView.Period
-    @Environment(AppModel.self) private var model
-    var board: Board
-    var person: Member
-    var period: Period
-
-    private func counts(_ p: Period) -> [String: Int] {
-        let r = p.range(model.today)
-        return Logic.memberCounts(board, from: r.from, until: r.until)
-    }
-
-    var body: some View {
-        let r = period.range(model.today), n = counts(period), total = n[person.id, default: 0]
-        let mine = Logic.choreCounts(board, member: person.id, from: r.from, until: r.until)
-        let minutes = Logic.memberMinutes(board, from: r.from, until: r.until).minutes[person.id, default: 0]
-        let place = board.memberList.filter { n[$0.id, default: 0] > total }.count + 1
-        List {
-            Section {
-                HStack(spacing: 12) {
-                    Avatar(member: person, size: 48)
-                    Text("\(period.name(model.today)) \(total) 件" + (total > 0 ? "・第 \(place) 名" : "") + (minutes > 0 ? "・\(Wording.duration(minutes))" : ""))
-                }
-                HStack {
-                    ForEach([0, -1, -2], id: \.self) { k in
-                        Stat(value: "\(counts(.month(k))[person.id, default: 0])", label: Period.month(k).name(model.today))
-                    }
-                }
-            }
-            Section("\(period.name(model.today))做了什麼") {
-                if mine.isEmpty { Text("還沒有完成的家事").foregroundStyle(.secondary) }
-                ForEach(mine, id: \.choreId) { c in
-                    VStack(spacing: 6) {
-                        ScoreLine(score: "\(c.count) 次" + (board.chores[c.choreId]?.minutes.map { "・" + Wording.duration($0 * c.count) } ?? "")) {
-                            Text(board.chores[c.choreId]?.title ?? Logic.deletedTitle)
-                        }
-                        Meter(value: c.count, of: mine[0].count, color: Palette.color(person.color))
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-        }
-        .navigationTitle("\(person.name)的成績")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct Meter: View {
-    var value: Int, of: Int, color: Color
+/// 一條橫的長條，可以分成好幾種顏色
+private struct StackBar: View {
+    var parts: [(Color, Double)]
+    var of: Double
 
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color(.systemGray5))
-                if value > 0 { Capsule().fill(color).frame(width: max(6, g.size.width * CGFloat(value) / CGFloat(max(of, 1)))) }
+                HStack(spacing: 0) {
+                    ForEach(parts.indices, id: \.self) { i in
+                        Rectangle().fill(parts[i].0).frame(width: of > 0 ? g.size.width * parts[i].1 / of : 0)
+                    }
+                }
+                .clipShape(.capsule)
             }
         }
-        .frame(height: 6)
+        .frame(height: 10)
         .accessibilityHidden(true)
     }
 }
