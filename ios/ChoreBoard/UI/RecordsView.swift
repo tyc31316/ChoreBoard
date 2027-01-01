@@ -38,7 +38,7 @@ struct RecordsView: View {
             }
             .contentMargins(.top, 12, for: .scrollContent)
             .safeAreaInset(edge: .top, spacing: 0) {
-                HoneyHeader(title: "紀錄") { SettingsButton(board: board) } below: {
+                HoneyHeader(title: "紀錄", board: board) {} below: {
                     Picker("統計期間", selection: $period) {
                         ForEach(Period.all, id: \.self) { Text($0.name(model.today)).tag($0) }
                     }

@@ -5,6 +5,8 @@ enum Brand {
     static let honey = dynamic(light: 0xffd03f, dark: 0x3b2f14)
     /// 蜂蜜黃上面的字
     static let ink = dynamic(light: 0x2b2008, dark: 0xf6e3b4)
+    /// 浮動按鈕深色時也用亮黃，才不會和黑底混在一起
+    static let button = dynamic(light: 0xffd03f, dark: 0xffd03f), onButton = dynamic(light: 0x2b2008, dark: 0x2b2008)
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { t in
@@ -173,11 +175,12 @@ struct ChipPicker<Value: Hashable>: View {
     }
 }
 
-/// 每個分頁共用的蜂蜜黃頁首，固定在最上面
+/// 每個分頁共用的蜂蜜黃頁首，固定在最上面，右上角是設定
 struct HoneyHeader<Trailing: View, Below: View>: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var settings = false
     var title: String
     var caption: String?
+    var board: Board
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var below: Below
 
@@ -188,6 +191,10 @@ struct HoneyHeader<Trailing: View, Below: View>: View {
                 Text(title).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                 Spacer()
                 trailing
+                Button { settings = true } label: {
+                    Image(systemName: "gearshape").font(.title2).frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
+                }
+                .accessibilityLabel("設定")
             }
             .frame(minHeight: 52) // 和歐拉的照片一樣高，每個分頁的標題才會在同一個位置
             if let caption { Text(caption).font(.subheadline) }
@@ -199,6 +206,8 @@ struct HoneyHeader<Trailing: View, Below: View>: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 36).padding(.top, 8).padding(.bottom, 14)
         .background(Brand.honey, ignoresSafeAreaEdges: .top)
+        // 放在最外層，設定視窗才不會跟著用頁首的顏色和字級
+        .sheet(isPresented: $settings) { SettingsView(board: board) }
     }
 }
 
@@ -213,25 +222,11 @@ struct AddMenu: View {
             Button("新增家事", systemImage: "plus") { choice = .new }
             Button("挑選常見家事", systemImage: "sparkles") { choice = .presets }
         } label: {
-            Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(Brand.ink)
-                .frame(width: 58, height: 58).background(Brand.honey, in: .circle)
+            Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(Brand.onButton)
+                .frame(width: 58, height: 58).background(Brand.button, in: .circle)
                 .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
         }
         .accessibilityLabel("加入家事")
         .sheet(item: $choice) { if $0 == .new { ChoreEditor(board: board, chore: nil) } else { PresetsSheet(board: board) } }
-    }
-}
-
-/// 頁首右上角的設定
-struct SettingsButton: View {
-    @State private var open = false
-    var board: Board
-
-    var body: some View {
-        Button { open = true } label: {
-            Image(systemName: "gearshape").font(.title2).frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
-        }
-        .accessibilityLabel("設定")
-        .sheet(isPresented: $open) { SettingsView(board: board) }
     }
 }
