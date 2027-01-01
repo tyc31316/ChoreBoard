@@ -42,17 +42,18 @@ struct TodayWidgetView: View {
 
     private func row(_ i: Item) -> some View {
         let people = entry.board?.known(i.assignees) ?? [], who = people.map(\.name).joined(separator: "、")
+        let nth = i.again ? Text("第 \(i.nth) 次").foregroundStyle(.secondary) : nil
         let late = i.overdue > 0 ? Text("晚了 \(i.overdue) 天").foregroundStyle(.red) : nil
         return HStack(spacing: 8) {
             Avatars(members: people, size: large ? 32 : 26)
             if large {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(i.chore.title).font(.subheadline.weight(.medium))
-                    HStack(spacing: 6) { late; Text(who.isEmpty ? "還沒人做" : who).foregroundStyle(.secondary) }.font(.caption)
+                    HStack(spacing: 6) { nth; late; Text(who.isEmpty ? "還沒人做" : who).foregroundStyle(.secondary) }.font(.caption)
                 }
             } else {
                 Text(i.chore.title).font(.subheadline.weight(.medium)).layoutPriority(1)
-                HStack(spacing: 6) { late; Text(who).foregroundStyle(.secondary) }.font(.caption)
+                HStack(spacing: 6) { nth; late; Text(who).foregroundStyle(.secondary) }.font(.caption)
             }
             Spacer(minLength: 0)
             if i.assignees.isEmpty, !i.early {

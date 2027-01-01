@@ -24,11 +24,9 @@ enum Wording {
         }
     }
 
-    /// 同一天做第二次以後才標
-    static func nth(_ i: Item) -> String { i.nth > 1 ? "第 \(i.nth) 次" : "" }
-
     static func status(_ i: Item, _ b: Board) -> [String] {
         [
+            i.again ? "第 \(i.nth) 次" : nil,
             i.skipped ? "已跳過" : i.snoozed ? "延到明天" : nil,
             i.early ? "提前做，原定 \(monthDay(i.occurrence))" : nil,
         ].compactMap { $0 }

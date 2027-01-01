@@ -2,11 +2,11 @@ import SwiftUI
 
 struct TodayView: View {
     private enum Sheet: Identifiable {
-        case item(Item), doers(Item), pick, presets, newChore
+        case item(Item), done(Finished), pick, presets, newChore
         var id: String {
             switch self {
             case .item(let i): "item" + i.id
-            case .doers(let i): "doers" + i.id
+            case .done(let f): "done" + f.id
             case .pick: "pick"
             case .presets: "presets"
             case .newChore: "new"
@@ -31,7 +31,7 @@ struct TodayView: View {
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .item(let i): ItemSheet(board: board, item: i)
-            case .doers(let i): DoersSheet(board: board, item: i)
+            case .done(let f): FinishedSheet(board: board, finished: f)
             case .pick: PickSheet(board: board)
             case .presets: PresetsSheet(board: board)
             case .newChore: ChoreEditor(board: board, chore: nil)
@@ -66,7 +66,7 @@ struct TodayView: View {
     private func list(_ items: [Item]) -> some View {
         let open = Logic.openItems(items, me: model.me)
         let my = open.filter(mine), free = open.filter(\.assignees.isEmpty), others = open.filter { !mine($0) && !$0.assignees.isEmpty }
-        let done = Logic.doneToday(board, model.today), off = items.filter(\.off)
+        let done = Logic.finished(board, on: model.today).filter { board.chores[$0.chore.id] != nil }, off = items.filter(\.off)
         let pickable = !Logic.pickable(board, model.today).isEmpty
         return List {
             if open.isEmpty { allDone(didSomething: !done.isEmpty) }
@@ -80,7 +80,7 @@ struct TodayView: View {
             if !others.isEmpty { Section("家人在做") { ForEach(others, content: row) } }
             if !done.isEmpty || !off.isEmpty {
                 Section {
-                    DisclosureGroup(isExpanded: $showClosed) { ForEach(done + off, content: row) } label: {
+                    DisclosureGroup(isExpanded: $showClosed) { ForEach(done, content: doneRow); ForEach(off, content: row) } label: {
                         Text([done.isEmpty ? nil : "做完 \(done.count) 件", off.isEmpty ? nil : "今天不做 \(off.count) 件"].compactMap { $0 }.joined(separator: "・"))
                             .foregroundStyle(.secondary)
                     }
@@ -91,7 +91,7 @@ struct TodayView: View {
             }
         }
         .contentMargins(.top, 12, for: .scrollContent)
-        .animation(.default, value: items + done)
+        .animation(.default, value: items)
     }
 
     private func allDone(didSomething: Bool) -> some View {
@@ -112,46 +112,61 @@ struct TodayView: View {
         // 字很大時按鈕移到下面，家事名稱才不會被擠到斷行
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Button { sheet = i.done ? .doers(i) : .item(i) } label: { label(i) }
+            Button { sheet = .item(i) } label: { label(i) }
                 .buttonStyle(.plain)
                 .disabled(i.off)
-                .accessibilityHint(i.done ? "再做一次或更改是誰做的" : i.off ? "" : "指派、延後或編輯")
+                .accessibilityHint(i.off ? "" : i.again ? "指派或取消" : "指派、延後或編輯")
             action(i)
         }
         .swipeActions(edge: .leading) {
-            if !i.done, !i.off {
+            if !i.off {
                 if i.assignees.isEmpty, !i.early { Button("我來做", systemImage: "hand.raised") { claim(i) }.tint(.orange) }
                 else { Button("完成", systemImage: "checkmark") { model.finish(i.id) }.tint(.green) }
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if !i.done, !i.off, !i.early { DeferButtons(item: i) }
-            if i.again { Button("刪掉這次", systemImage: "trash") { model.removeAgain(i.id) }.tint(.red) }
-            else if i.done, model.item(i.id)?.done == true { Button("復原", systemImage: "arrow.uturn.backward") { model.undo(i.id) } }
+            if i.again { Button("取消這次", systemImage: "xmark") { model.cancelAgain(i.id) }.tint(.gray) }
+            else if !i.off, !i.early { DeferButtons(item: i) }
+        }
+    }
+
+    /// 做完的家事，做幾次都只有一列
+    private func doneRow(_ f: Finished) -> some View {
+        let who = board.names(f.people)
+        return Button { sheet = .done(f) } label: {
+            PersonRow(members: board.known(f.people), title: f.chore.title,
+                      detail: detailText([f.times.count > 1 ? "\(f.times.count) 次" : "", who.isEmpty ? "已完成" : who + "完成"]), struck: true)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("再做一次或更改是誰做的")
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if f.times.count == 1, model.item(f.times[0].id)?.done == true {
+                Button("復原", systemImage: "arrow.uturn.backward") { model.undo(f.times[0].id) }
+            }
         }
     }
 
     private func label(_ i: Item) -> some View {
-        let who = board.names(i.done ? i.doneBys : i.assignees), people: String
-        if i.done { people = who.isEmpty ? "已完成" : who + "完成" }
-        else if mine(i) {
+        let people: String
+        if mine(i) {
             let partners = board.names(i.assignees.filter { $0 != model.me })
             people = partners.isEmpty ? "" : "和\(partners)一起"
-        } else { people = who }
-        let detail = detailText(overdue: i.overdue, Wording.status(i, board) + [Wording.nth(i), people])
+        } else { people = board.names(i.assignees) }
+        let detail = detailText(overdue: i.overdue, Wording.status(i, board) + [people])
         return HStack(spacing: 12) {
             // 還沒人做的就不留頭像的位置
-            if !i.done, i.assignees.isEmpty {
+            if i.assignees.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(i.chore.title)
                     detail?.font(.subheadline).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                PersonRow(members: board.known(i.done ? i.doneBys : i.assignees), title: i.chore.title, detail: detail, struck: i.done)
+                PersonRow(members: board.known(i.assignees), title: i.chore.title, detail: detail)
             }
             // 沒有按鈕的列，用箭頭表示整列都能點
-            if !i.done, !i.off, !i.assignees.isEmpty, !mine(i) {
+            if !i.off, !i.assignees.isEmpty, !mine(i) {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel)).accessibilityHidden(true)
             }
         }
@@ -165,7 +180,7 @@ struct TodayView: View {
     @ViewBuilder private func action(_ i: Item) -> some View {
         if i.off {
             Button("改回今天做") { model.restore(i.id) }.buttonStyle(.bordered)
-        } else if !i.done {
+        } else {
             if mine(i) {
                 Button { model.finish(i.id) } label: { same("完成") }.prominent().accessibilityLabel("完成")
             } else if i.assignees.isEmpty {
@@ -219,13 +234,15 @@ private struct ItemSheet: View {
                   onConfirm: { model.assign(item.id, to: board.ordered(selection)) }) {
             Section {
                 Button("完成了", systemImage: "checkmark") { dismiss(); model.finish(item.id, by: board.ordered(selection)) }
-                if item.early {
+                if item.again {
+                    Button("取消這次，不做了", systemImage: "xmark") { dismiss(); model.cancelAgain(item.id) }
+                } else if item.early {
                     Button("不提前做了", systemImage: "calendar.badge.minus") { dismiss(); model.cancelEarly(item.id) }
                 } else {
                     DeferButtons(item: item, swipe: false) { dismiss() }
                 }
-                Button("編輯這件家事", systemImage: "pencil") { editing = true }
-            } footer: { Text(Wording.schedule(item.chore, today: model.today)) }
+                if !item.again { Button("編輯這件家事", systemImage: "pencil") { editing = true } }
+            } footer: { Text(item.again ? "今天的第 \(item.nth) 次" : Wording.schedule(item.chore, today: model.today)) }
             Section { PeoplePicker(members: board.memberList, selection: $selection) } header: { Text("今天誰做") } footer: {
                 Text("可以選好幾位一起做，完成時每人各算一件。都不選就是開放認領。")
             }
@@ -238,32 +255,69 @@ private struct ItemSheet: View {
     }
 }
 
-private struct DoersSheet: View {
+/// 點一件做完的家事。做一次就直接改是誰做的，做好幾次就先列出每一次
+private struct FinishedSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var selection: Set<String>
+    @State private var repeating = false
+    @State private var editing: Item?
     var board: Board
-    var item: Item
-
-    init(board: Board, item: Item) {
-        self.board = board; self.item = item
-        _selection = State(initialValue: Set(item.doneBys))
-    }
+    var finished: Finished
 
     var body: some View {
-        SheetForm(title: item.chore.title, confirm: "確定", canConfirm: !board.ordered(selection).isEmpty,
-                  onConfirm: { model.setDoers(item.id, board.ordered(selection)) }) {
-            let canRepeat = model.canRepeat(item.id), canUndo = !item.again && model.item(item.id)?.done == true
-            // 放在最上面，視窗只開一半也看得到
-            if canRepeat || canUndo || item.again {
-                Section {
-                    if canRepeat { Button("再做一次", systemImage: "plus.circle") { dismiss(); model.doAgain(item.id) } }
-                    if canUndo { Button("復原成還沒做", systemImage: "arrow.uturn.backward") { dismiss(); model.undo(item.id) } }
-                    if item.again { Button("刪掉這一次", systemImage: "trash", role: .destructive) { dismiss(); model.removeAgain(item.id) } }
-                } footer: { if canRepeat { Text("「再做一次」會多記一次，算你做的。") } }
+        Group {
+            if finished.times.count == 1 {
+                DoersSheet(board: board, item: finished.times[0], title: finished.chore.title) { repeating = true }
+            } else { list }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackground(Color(.systemGroupedBackground))
+        .sheet(isPresented: $repeating) { AgainSheet(board: board, finished: finished) { dismiss() } }
+    }
+
+    private var list: some View {
+        // 刪掉一次之後要馬上更新
+        let b = model.board ?? board
+        let times = Logic.finished(b, on: finished.day).first { $0.id == finished.id }?.times ?? []
+        return SheetForm(title: finished.chore.title) {
+            if let t = times.first, model.canRepeat(t.id) {
+                Button("再做一次", systemImage: "plus.circle") { repeating = true }
             }
-            Section { PeoplePicker(members: board.memberList, selection: $selection) } header: { Text(item.nth > 1 ? "第 \(item.nth) 次是誰做的" : "是誰做的") } footer: {
-                Text("可以選好幾位，每人各算一件。")
+            Section {
+                ForEach(Array(times.enumerated()), id: \.element.id) { k, t in
+                    Button { editing = t } label: {
+                        HStack {
+                            PersonRow(members: b.known(t.doneBys), title: "第 \(k + 1) 次", detail: detailText([b.names(t.doneBys)]))
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel)).accessibilityHidden(true)
+                        }
+                    }
+                    .tint(.primary)
+                    .swipeActions { if times.count > 1 { Button("刪除", systemImage: "trash", role: .destructive) { model.removeTime(t.id) } } }
+                }
+            } header: { Text("做了 \(times.count) 次") } footer: { Text("點一次來改是誰做的，或刪掉那一次。") }
+        }
+        .sheet(item: $editing) { t in
+            DoersSheet(board: b, item: t, title: "第 \((times.firstIndex { $0.id == t.id } ?? 0) + 1) 次", canDelete: times.count > 1)
+                .presentationDetents([.medium, .large])
+                .presentationBackground(Color(.systemGroupedBackground))
+        }
+        .onChange(of: times.isEmpty) { _, gone in if gone { dismiss() } }
+    }
+}
+
+/// 再排一次，先選誰做
+private struct AgainSheet: View {
+    @Environment(AppModel.self) private var model
+    @State private var selection: Set<String>?
+    var board: Board
+    var finished: Finished
+    var then: () -> Void
+
+    var body: some View {
+        let picked = selection ?? Set([model.me].compactMap { $0 })
+        SheetForm(title: "再做一次", confirm: "加入", onConfirm: { then(); model.doAgain(finished.times[0].id, by: board.ordered(picked)) }) {
+            Section { PeoplePicker(members: board.memberList, selection: Binding { picked } set: { selection = $0 }) } header: { Text("「\(finished.chore.title)」這次誰做") } footer: {
+                Text("會排進今天的家事。可以選好幾位一起做，都不選就是開放認領。")
             }
         }
         .presentationDetents([.medium, .large])
@@ -271,9 +325,44 @@ private struct DoersSheet: View {
     }
 }
 
-/// 紀錄裡改「是誰做的」也用同一個視窗
+private struct DoersSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: Set<String>
+    var board: Board
+    var item: Item
+    var title: String
+    var canDelete: Bool
+    var onRepeat: (() -> Void)?
+
+    init(board: Board, item: Item, title: String, canDelete: Bool = false, onRepeat: (() -> Void)? = nil) {
+        self.board = board; self.item = item; self.title = title; self.onRepeat = onRepeat
+        self.canDelete = canDelete || item.again
+        _selection = State(initialValue: Set(item.doneBys))
+    }
+
+    var body: some View {
+        let canRepeat = onRepeat != nil && model.canRepeat(item.id), canUndo = !canDelete && model.item(item.id)?.done == true
+        SheetForm(title: title, confirm: "確定", canConfirm: !board.ordered(selection).isEmpty,
+                  onConfirm: { model.setDoers(item.id, board.ordered(selection)) }) {
+            // 放在最上面，視窗只開一半也看得到
+            if canRepeat || canUndo || canDelete {
+                Section {
+                    if canRepeat { Button("再做一次", systemImage: "plus.circle") { onRepeat?() } }
+                    if canUndo { Button("復原成還沒做", systemImage: "arrow.uturn.backward") { dismiss(); model.undo(item.id) } }
+                    if canDelete { Button("刪掉這一次", systemImage: "trash", role: .destructive) { dismiss(); model.removeTime(item.id) } }
+                }
+            }
+            Section { PeoplePicker(members: board.memberList, selection: $selection) } header: { Text("是誰做的") } footer: {
+                Text("可以選好幾位，每人各算一件。")
+            }
+        }
+    }
+}
+
+/// 紀錄裡點做完的家事也用同一個視窗
 extension View {
-    func doersSheet(_ item: Binding<Item?>, board: Board) -> some View {
-        sheet(item: item) { DoersSheet(board: board, item: $0) }
+    func finishedSheet(_ finished: Binding<Finished?>, board: Board) -> some View {
+        sheet(item: finished) { FinishedSheet(board: board, finished: $0) }
     }
 }

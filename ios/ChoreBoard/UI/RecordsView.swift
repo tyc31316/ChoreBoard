@@ -25,7 +25,7 @@ struct RecordsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private struct Person: Hashable { var id: String }
     @State private var period = Period.month(0)
-    @State private var doers: Item?
+    @State private var opened: Finished?
     var board: Board
 
     var body: some View {
@@ -50,7 +50,7 @@ struct RecordsView: View {
                 if let m = board.members[p.id] { MemberScoreView(board: board, person: m, period: period) }
             }
         }
-        .doersSheet($doers, board: board)
+        .finishedSheet($opened, board: board)
     }
 
     // MARK: 家事競賽
@@ -126,11 +126,11 @@ struct RecordsView: View {
     @ViewBuilder private func finished(_ from: Day, _ until: Day?) -> some View {
         let days = Logic.finishedDays(board, from: from, until: until)
         if days.isEmpty { Section("做完的家事") { Text("這段時間還沒有紀錄").foregroundStyle(.secondary) } }
-        ForEach(days, id: \.day) { day, items in
+        ForEach(days, id: \.day) { day, chores in
             Section((day == days[0].day ? "做完的家事・" : "") + dayName(day)) {
-                ForEach(items) { i in
-                    Button { doers = i } label: {
-                        PersonRow(members: board.known(i.doneBys), title: i.chore.title, detail: detailText([Wording.nth(i), board.names(i.doneBys)]))
+                ForEach(chores) { f in
+                    Button { opened = f } label: {
+                        PersonRow(members: board.known(f.people), title: f.chore.title, detail: detailText([f.times.count > 1 ? "\(f.times.count) 次" : "", board.names(f.people)]))
                     }
                     .tint(.primary)
                     .accessibilityHint("更改是誰做的")

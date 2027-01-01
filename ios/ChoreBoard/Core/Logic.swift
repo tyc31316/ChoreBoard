@@ -77,9 +77,9 @@ struct Item: Identifiable, Equatable {
     var early = false
     var snoozed = false
     var skipped = false
-    /// 「再做一次」多記的那筆
+    /// 「再做一次」多排的那筆
     var again = false
-    /// 同一件家事當天的第幾次
+    /// 「再做一次」是當天的第幾次
     var nth = 1
     /// 晚了幾天
     var overdue = 0
@@ -101,7 +101,7 @@ struct Item: Identifiable, Equatable {
     }
 
     /// 過去某天完成的紀錄
-    init(finished entry: Entry, _ chore: Chore?, nth: Int = 1) {
+    init(finished entry: Entry, _ chore: Chore?) {
         self.chore = chore ?? Chore(id: entry.choreId, title: Logic.deletedTitle, rule: .once)
         occurrence = entry.date
         id = entry.id
@@ -109,8 +109,26 @@ struct Item: Identifiable, Equatable {
         doneBys = entry.doneBys
         assignees = entry.assignees
         again = entry.again
+    }
+
+    /// 今天的「再做一次」
+    init(again entry: Entry, _ chore: Chore, nth: Int, _ members: [String: Member], _ today: Day) {
+        self.init(chore, today, entry, members, today)
+        id = entry.id
+        again = true
         self.nth = nth
     }
+}
+
+/// 某件家事某一天做完的紀錄，做幾次都合成一列
+struct Finished: Identifiable, Equatable {
+    var chore: Chore
+    var day: Day
+    /// 先做的在前
+    var times: [Item]
+    var id: String { "\(chore.id)_\(day.key)" }
+    /// 每次做的人合起來，不重複
+    var people: [String] { times.flatMap(\.doneBys).reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
 }
 
 struct ChoreStats: Equatable {
@@ -137,7 +155,8 @@ enum Logic {
 
     /// 做完或跳過的留到當天結束，才能復原
     static func todayItems(_ b: Board, _ today: Day) -> [Item] {
-        b.choreList.flatMap { chore -> [Item] in
+        let again = Dictionary(grouping: b.entries.values.filter { $0.date == today && $0.again }, by: \.choreId)
+        return b.choreList.flatMap { chore -> [Item] in
             var out: [Item] = []
             func add(_ occurrence: Day, _ e: Entry?) {
                 if let e, e.skipped || e.done, e.date != today { return }
@@ -145,18 +164,11 @@ enum Logic {
             }
             if let current = chore.currentOccurrence(today) { add(current, b.entries[chore.entryID(current)]) }
             if let next = chore.nextOccurrence(today), let e = b.entries[chore.entryID(next)], e.early { add(next, e) }
+            // 做完的照時間排，還沒做的在後面
+            let extra = (again[chore.id] ?? []).sorted { ($0.doneAt ?? .infinity, $0.id) < ($1.doneAt ?? .infinity, $1.id) }
+            for e in extra { out.append(Item(again: e, chore, nth: out.count + 1, b.members, today)) }
             return out
         }.stableSorted { $0.overdue != $1.overdue ? $0.overdue > $1.overdue : $0.chore.createdAt < $1.chore.createdAt }
-    }
-
-    /// 今天做完的，包括「再做一次」的。同一件家事排在一起，先做的在前
-    static func doneToday(_ b: Board, _ today: Day) -> [Item] {
-        let extra = done(b, today, today + 1).filter { $0.again && b.chores[$0.choreId] != nil }.map { Item(finished: $0, b.chores[$0.choreId]) }
-        let all = todayItems(b, today).filter(\.done) + extra, nth = nthOfDay(b, today, today + 1)
-        var order: [String: Int] = [:]
-        for i in all where order[i.chore.id] == nil { order[i.chore.id] = order.count }
-        return all.map { i in var i = i; i.nth = nth[i.id] ?? 1; return i }
-            .stableSorted { (order[$0.chore.id]!, $0.nth) < (order[$1.chore.id]!, $1.nth) }
     }
 
     /// 可以提前做的家事：下一次排定日還沒到，而且這一次已經做完或跳過
@@ -212,17 +224,6 @@ enum Logic {
     /// 完成的紀錄，日期從 from（含）到 until（不含）
     private static func done(_ b: Board, _ from: Day, _ until: Day?) -> [Entry] {
         b.entryList.filter { $0.done && $0.date >= from && (until == nil || $0.date < until!) }
-    }
-
-    /// 每筆完成的紀錄是那件家事當天的第幾次
-    private static func nthOfDay(_ b: Board, _ from: Day, _ until: Day?) -> [String: Int] {
-        var n: [String: Int] = [:], out: [String: Int] = [:]
-        for e in done(b, from, until).stableSorted({ ($0.doneAt ?? 0) < ($1.doneAt ?? 0) }) {
-            let key = e.choreId + e.date.key
-            n[key, default: 0] += 1
-            out[e.id] = n[key]
-        }
-        return out
     }
 
     /// 每位家人做了幾件；一起做的每人各算一件
@@ -324,13 +325,20 @@ enum Logic {
         }.stableSorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
     }
 
-    /// 某段期間做完的家事，一天一組，新的在前
-    static func finishedDays(_ b: Board, from: Day, until: Day?) -> [(day: Day, items: [Item])] {
-        let nth = nthOfDay(b, from, until)
-        return Dictionary(grouping: done(b, from, until), by: \.date).sorted { $0.key > $1.key }.map { day, list in
-            (day: day, items: list.stableSorted { ($0.doneAt ?? 0, nth[$0.id] ?? 1) > ($1.doneAt ?? 0, nth[$1.id] ?? 1) }.map { Item(finished: $0, b.chores[$0.choreId], nth: nth[$0.id] ?? 1) })
+    /// 某段期間做完的家事，一天一組，新的在前。同一天做好幾次的合成一列
+    static func finishedDays(_ b: Board, from: Day, until: Day?) -> [(day: Day, chores: [Finished])] {
+        Dictionary(grouping: done(b, from, until), by: \.date).sorted { $0.key > $1.key }.map { day, list in
+            let latest = list.stableSorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }
+            var order: [String] = []
+            for e in latest where !order.contains(e.choreId) { order.append(e.choreId) }
+            return (day: day, chores: order.map { id in
+                let times = list.filter { $0.choreId == id }.stableSorted { ($0.doneAt ?? 0) < ($1.doneAt ?? 0) }.map { Item(finished: $0, b.chores[id]) }
+                return Finished(chore: times[0].chore, day: day, times: times)
+            })
         }
     }
+
+    static func finished(_ b: Board, on day: Day) -> [Finished] { finishedDays(b, from: day, until: day + 1).first?.chores ?? [] }
 
     // MARK: 家庭代碼
 
