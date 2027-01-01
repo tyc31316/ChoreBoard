@@ -102,7 +102,8 @@ final class ScreensUITests: XCTestCase {
         launch("-demo", "-dark")
         see("還沒人做"); shot("50-深色今天")
         app.tabBars.buttons["家事"].tap(); see("廚房"); shot("54-深色家事")
-        app.tabBars.buttons["紀錄"].tap(); shot("51-深色紀錄")
+        app.tabBars.buttons["紀錄"].tap(); see("完成度"); shot("51-深色紀錄")
+        row("件數").tap(); app.swipeUp(); shot("51b-深色家人比較"); app.swipeDown(); row("爸爸").tap(); shot("51c-深色只看爸爸")
         app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("59-深色設定")
         launch("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
         see("還沒人做"); shot("52-大字今天")
@@ -111,7 +112,6 @@ final class ScreensUITests: XCTestCase {
         app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("53c-大字上個月"); app.swipeUp(); app.swipeUp()
         for _ in 0..<3 where !row("爸爸").isHittable { app.swipeUp() }
         row("爸爸").tap(); see("篩選家人：爸爸"); shot("53e-大字只看爸爸")
-        app.navigationBars.buttons.firstMatch.tap()
         app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("59b-大字設定")
         app.tabBars.buttons["家事"].tap(); see("廚房"); shot("56-大字家事")
         app.tabBars.buttons["今天"].tap(); tap("挑幾件來做"); see("你有多少時間"); shot("57-大字挑家事"); checkPickBottom("58-大字挑家事滑到底")
@@ -201,7 +201,7 @@ final class ScreensUITests: XCTestCase {
         days.typeText(XCUIKeyboardKey.delete.rawValue)
         see("請輸入 1 到 365 天"); XCTAssertFalse(app.buttons["儲存"].isEnabled)
         days.typeText("10"); see("隔 10 天再做"); shot("81-輸入天數")
-        app.toolbars.buttons["完成"].tap(); XCTAssertFalse(app.keyboards.firstMatch.exists); tap("儲存"); see("已儲存「Plants」")
+        app.toolbars.buttons["完成"].tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5)); tap("儲存"); see("已儲存「Plants」")
         app.tabBars.buttons["今天"].tap(); see("今天還剩 5 件")
         for _ in 0..<4 where !row("Plants").isHittable { app.swipeUp() }
         row("Plants").tap(); see("每 10 天"); shot("82-點開"); tap("完成了"); see("「Plants」完成了，下次"); shot("83-做完")
@@ -250,7 +250,13 @@ final class ScreensUITests: XCTestCase {
     func testRecords() {
         launch("-demo")
         app.tabBars.buttons["紀錄"].tap(); see("完成度"); see("家人比件數"); shot("30-紀錄")
-        app.swipeUp(); see("都在忙哪一區"); shot("31-紀錄下半"); app.swipeUp(); shot("31b-紀錄最下面")
+        // 點長條看那一天，放開後留著；從圖表上開始滑也能捲動
+        let title = text("點長條看那一天"), chart = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: title.frame.maxY + 100))
+        chart.tap(); XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "星期", "件裡做完")).firstMatch.waitForExistence(timeout: 4)); shot("30b-點長條")
+        let tile = row("時間"), top = tile.frame.minY
+        chart.press(forDuration: 0.02, thenDragTo: chart.withOffset(CGVector(dx: 0, dy: -120)))
+        XCTAssertTrue(!tile.exists || tile.frame.minY < top - 50, "圖表擋住捲動"); app.swipeDown()
+        app.swipeUp(); see("都在忙哪一區"); shot("31-紀錄下半"); app.swipeUp(); shot("31b-紀錄最下面"); app.swipeDown(); shot("31c-家人比較")
         for _ in 0..<3 { app.swipeDown() }
         row("時間").tap(); see("家人比時間"); shot("32-比時間")
         row("爸爸").tap(); see("篩選家人：爸爸"); shot("33-只看爸爸")

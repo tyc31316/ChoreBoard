@@ -153,7 +153,7 @@ struct DailyChart: View {
             .chartXAxis {
                 AxisMarks(values: marks) { v in
                     AxisValueLabel {
-                        if let d = Day(v.as(String.self)) { Text(week ? Wording.weekdays[d.weekday] : Wording.monthDay(d)) }
+                        if let key = v.as(String.self), marks.contains(key), let d = Day(key) { Text(week ? Wording.weekdays[d.weekday] : Wording.monthDay(d)) }
                     }
                 }
             }
@@ -161,6 +161,8 @@ struct DailyChart: View {
             .chartXSelection(value: Binding<String?>(get: { picked?.key }, set: { key in
                 if let d = Day(key), d <= model.today { picked = d }
             }))
+            // 在清單裡，預設的手勢點一下不會選；只接點一下，才不會擋住上下捲動
+            .chartGesture { c in SpatialTapGesture().onEnded { c.selectXValue(at: $0.location.x) } }
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .frame(height: 170)
     }

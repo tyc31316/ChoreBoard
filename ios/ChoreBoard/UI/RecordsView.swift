@@ -173,7 +173,7 @@ struct RecordsView: View {
             .lineLimit(1).minimumScaleFactor(0.6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(on ? Brand.honey : Color(.systemGray6), in: .rect(cornerRadius: 14))
+            .background(on ? Brand.honey : Color(.tertiarySystemFill), in: .rect(cornerRadius: 14))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -278,33 +278,51 @@ struct RecordsView: View {
         let r = period.range(model.today), list = Logic.records(b, from: r.from, until: r.until, member: filter.member)
         let areas = Logic.breakdown(b, list, metric.measure, member: filter.member) { b.chores[$0.choreId]?.area ?? Logic.noArea }
         let byArea = filter.area == nil && areas.count > 1
-        let sums = byArea ? areas : Logic.breakdown(b, list, metric.measure, member: filter.member) { b.chores[$0.choreId] == nil ? "" : $0.choreId }
-        let all = sums.map { k, v in
-            Slice(id: k, name: byArea ? k : b.chores[k]?.title ?? Logic.deletedTitle, parts: v, total: v.values.reduce(0, +))
-        }.filter { $0.total > 0 }.sorted { $0.total != $1.total ? $0.total > $1.total : $0.id < $1.id }
+        let all = slices(byArea ? areas : Logic.breakdown(b, list, metric.measure, member: filter.member) { b.chores[$0.choreId] == nil ? "" : $0.choreId }) { k in
+            byArea ? k : b.chores[k]?.title ?? Logic.deletedTitle
+        }
         if !all.isEmpty {
             Section {
                 ForEach(all.prefix(6)) { g in
-                    Button {
+                    groupRow(g, of: all[0].total) {
                         if byArea { set { $0.area = g.id } } else if b.chores[g.id] != nil { set { $0.chore = g.id } }
-                    } label: {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ScoreLine(score: metric == .minutes ? Wording.duration(Int(g.total.rounded())) : "\(Int(g.total.rounded())) 件") { Text(g.name) }
-                                StackBar(parts: board.memberList.map { (Palette.color($0.color), g.parts[$0.id] ?? 0) } + [(Color(.systemGray3), g.parts[""] ?? 0)], of: all[0].total)
-                            }
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                        .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
                 }
-            } header: { Text(byArea ? "都在忙哪一區" : "最常做的家事") } footer: {
-                Text("點一列看得更細。" + (filter.member == nil ? "顏色是誰做的，和上面的家人同色。" : "") + (all.count > 6 ? "只列前 6 名，另外還有 \(all.count - 6) 項。" : ""))
-            }
+            } header: { Text(byArea ? "都在忙哪一區" : "最常做的家事") } footer: { Text(groupNote(all.count)) }
         }
+    }
+
+    /// 由多到少
+    private func slices(_ sums: [String: [String: Double]], name: (String) -> String) -> [Slice] {
+        var out: [Slice] = []
+        for (k, v) in sums {
+            let total: Double = v.values.reduce(0, +)
+            if total > 0 { out.append(Slice(id: k, name: name(k), parts: v, total: total)) }
+        }
+        return out.sorted { $0.total != $1.total ? $0.total > $1.total : $0.id < $1.id }
+    }
+
+    private func groupRow(_ g: Slice, of top: Double, _ tapped: @escaping () -> Void) -> some View {
+        let n = Int(g.total.rounded()), score = metric == .minutes ? Wording.duration(n) : "\(n) 件"
+        var parts: [(Color, Double)] = board.memberList.map { (Palette.color($0.color), g.parts[$0.id] ?? 0) }
+        parts.append((Color(.systemGray3), g.parts[""] ?? 0))
+        return Button(action: tapped) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ScoreLine(score: score) { Text(g.name) }
+                    StackBar(parts: parts, of: top)
+                }
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func groupNote(_ n: Int) -> String {
+        "點一列看得更細。" + (filter.member == nil ? "顏色是誰做的，和上面的家人同色。" : "") + (n > 6 ? "只列前 6 名，另外還有 \(n - 6) 項。" : "")
     }
 
     // MARK: 小發現
