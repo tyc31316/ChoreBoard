@@ -7,7 +7,8 @@ struct ChoreEntry: TimelineEntry {
     /// nil 代表還沒加入家庭
     var board: Board?
     var me: String?
-    var failed = false
+    /// 剛才按的動作沒有成功的原因
+    var failure: String?
 
     var today: Day { Day(date) }
     var items: [Item] { board.map { Logic.todayItems($0, today) } ?? [] }
@@ -16,7 +17,6 @@ struct ChoreEntry: TimelineEntry {
 enum WidgetData {
     /// 共用模式會先向雲端拿最新資料，拿不到就用上次的
     static func load(_ space: SharedSpace = .current) async -> ChoreEntry {
-        let failed = space.failedAt.map { abs($0.timeIntervalSinceNow) < 15 } ?? false
         guard let s = space.session else { return ChoreEntry(date: .now) }
         var board = space.board(s)
         if let cloud = s.cloud, board == nil || !space.isFresh,
@@ -26,7 +26,7 @@ enum WidgetData {
             try? space.save(latest, s)
         }
         guard let board, let me = s.me, board.members[me] != nil else { return ChoreEntry(date: .now) }
-        return ChoreEntry(date: .now, board: board, me: me, failed: failed)
+        return ChoreEntry(date: .now, board: board, me: me, failure: space.failure)
     }
 
     enum Action { case claim, finish }
@@ -56,10 +56,10 @@ enum WidgetData {
                 board.entries[id] = new
             }
             try space.save(board, s)
-            space.failedAt = nil
+            space.failure = nil
         } catch {
             print("widget 動作失敗：\(error)")
-            space.failedAt = .now
+            space.failure = CloudClient.reason(error)
         }
         WidgetCenter.shared.reloadAllTimelines()
     }

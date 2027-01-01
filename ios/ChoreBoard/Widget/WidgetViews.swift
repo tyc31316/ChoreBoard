@@ -24,8 +24,8 @@ struct TodayWidgetView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(Logic.headline(items)).font(.headline).widgetAccentable()
                 Spacer()
-                Text(entry.failed ? "沒有成功，請再試一次" : "\(Wording.monthDay(entry.today)) \(Wording.weekday(entry.today))")
-                    .font(.caption).foregroundStyle(entry.failed ? .red : .secondary)
+                Text(entry.failure ?? "\(Wording.monthDay(entry.today)) \(Wording.weekday(entry.today))")
+                    .font(.caption).foregroundStyle(entry.failure != nil ? .red : .secondary)
             }
             if !active.isEmpty { ProgressBar(items: active, height: 6) }
             if open.isEmpty {

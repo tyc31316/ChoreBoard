@@ -87,7 +87,7 @@ import XCTest
         let free = b.chores["c0"]!.entryID(.today), mine = b.chores["c2"]!.entryID(.today)
         await WidgetData.perform(.claim, free, space)
         try await FirebaseStoreTests.wait("app 看到認領") { seen?.entries[free]?.assignees == ["m1"] }
-        XCTAssertNil(space.failedAt)
+        XCTAssertNil(space.failure)
 
         // 爸爸剛做完，widget 還沒更新就按完成：不能改成我做的
         var dad = Entry(b.chores["c2"]!, id: mine, date: .today)
@@ -114,7 +114,7 @@ import XCTest
         space.markStale()
         await WidgetData.perform(.finish, free, space)
         let offline = await WidgetData.load(space)
-        XCTAssertTrue(offline.failed)
+        XCTAssertNotNil(offline.failure)
         XCTAssertNotNil(offline.board)
     }
 }

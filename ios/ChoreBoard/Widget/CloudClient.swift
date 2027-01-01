@@ -12,6 +12,15 @@ struct CloudConfig: Codable, Equatable {
 /// 讀寫的路徑、欄位和安全規則都和 app 相同；登入用的是 widget 自己的匿名帳號。
 struct CloudClient {
     struct Failure: Error { var status: Int; var body: String }
+    /// 給畫面看的簡短原因，例如「沒有成功（403）」，回報問題時才知道卡在哪裡
+    static func reason(_ error: Error) -> String {
+        switch error {
+        case let f as Failure: "沒有成功（\(f.status)）"
+        case is URLError: "連不上網路，請再試一次"
+        default: "沒有成功，請再試一次"
+        }
+    }
+
     private struct Login: Codable { var project: String; var refresh: String; var token: String; var expires: Date }
 
     let config: CloudConfig
@@ -103,31 +112,28 @@ struct CloudClient {
 
     // MARK: 寫入
 
-    /// 用交易改一筆紀錄：先讀最新狀態，再決定要不要寫，這樣不會蓋掉家人剛做的事。
+    /// 改一筆紀錄：先讀最新狀態，再決定要不要寫，寫的時候要求這筆沒有被別人改過，這樣不會蓋掉家人剛做的事。
+    /// 和 Firebase SDK 的交易是同一種做法。不用 REST 的 beginTransaction：那是給伺服器的，App 的登入身分可能沒有權限，而模擬器不會擋。
     /// decide 回傳 nil 表示不寫。回傳值是改完之後雲端上的紀錄。
     func update(_ code: String, _ chore: Chore, _ entryID: String,
                 decide: (_ now: Entry?, _ exists: (String) -> Bool) -> Entry?) async throws -> Entry? {
-        let token = try await token(), family = "\(root)/families/\(code)"
+        let token = try await token(), family = "\(root)/families/\(code)", name = "\(family)/entries/\(entryID)"
+        func get(_ names: [String]) async throws -> [Fields] {
+            if names.isEmpty { return [] }
+            let r = try await call("\(documents):batchGet", ["documents": names], token: token)
+            return (r as? [Fields] ?? []).compactMap { $0["found"] as? Fields }
+        }
         for attempt in 0... {
-            guard let transaction = (try await call("\(documents):beginTransaction", [:], token: token) as? Fields)?["transaction"] as? String else {
-                throw Failure(status: 0, body: "沒有交易代號")
-            }
-            func get(_ names: [String]) async throws -> [(id: String, fields: Fields)] {
-                if names.isEmpty { return [] }
-                let r = try await call("\(documents):batchGet", ["documents": names, "transaction": transaction], token: token)
-                return (r as? [Fields] ?? []).compactMap { Self.decode($0["found"] as? Fields) }
-            }
+            let found = try await get([name]).first
+            let now = Self.decode(found).flatMap { Entry(id: entryID, $0.fields) }
+            let present = Set(try await get(Logic.currentAssignees(chore, now).map { "\(family)/members/\($0)" }).compactMap { Self.decode($0)?.id })
+            guard let new = decide(now, present.contains) else { return now }
+            let fields = new.fields.merging(["id": entryID]) { $1 }.mapValues(Self.encode)
+            let unchanged: Fields = found?["updateTime"].map { ["updateTime": $0] } ?? ["exists": false]
             do {
-                let now = try await get(["\(family)/entries/\(entryID)"]).first.flatMap { Entry(id: entryID, $0.fields) }
-                let present = Set(try await get(Logic.currentAssignees(chore, now).map { "\(family)/members/\($0)" }).map(\.id))
-                guard let new = decide(now, present.contains) else {
-                    _ = try? await call("\(documents):rollback", ["transaction": transaction], token: token)
-                    return now
-                }
-                let fields = new.fields.merging(["id": entryID]) { $1 }.mapValues(Self.encode)
-                _ = try await call("\(documents):commit", ["transaction": transaction, "writes": [["update": ["name": "\(family)/entries/\(entryID)", "fields": fields] as Fields]]], token: token)
+                _ = try await call("\(documents):commit", ["writes": [["update": ["name": name, "fields": fields] as Fields, "currentDocument": unchanged] as Fields]], token: token)
                 return new
-            } catch let f as Failure where f.status == 409 && attempt < 4 {
+            } catch let f as Failure where attempt < 4 && (f.status == 409 || f.status == 404 || f.body.contains("FAILED_PRECONDITION")) {
                 // 有人同時在改同一筆，等一下再讀一次
                 try await Task.sleep(for: .milliseconds(150 * (attempt + 1)))
             }

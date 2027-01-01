@@ -58,8 +58,14 @@ struct SharedSpace {
     func markStale() { defaults.removeObject(forKey: "synced.at") }
 
     /// widget 上的動作失敗時，短暫顯示提示
-    var failedAt: Date? {
-        get { defaults.object(forKey: "action.failedAt") as? Date }
-        nonmutating set { defaults.set(newValue, forKey: "action.failedAt") }
+    var failure: String? {
+        get {
+            guard let at = defaults.object(forKey: "action.failedAt") as? Date, abs(at.timeIntervalSinceNow) < 15 else { return nil }
+            return defaults.string(forKey: "action.failure")
+        }
+        nonmutating set {
+            defaults.set(newValue, forKey: "action.failure")
+            defaults.set(newValue == nil ? nil : Date(), forKey: "action.failedAt")
+        }
     }
 }

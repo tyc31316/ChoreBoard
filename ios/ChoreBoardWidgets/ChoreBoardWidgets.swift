@@ -23,14 +23,14 @@ struct Provider: TimelineProvider {
         Task {
             let now = await WidgetData.load()
             var entries = [now]
-            if now.failed { // 提示過一會兒就收起來
+            if now.failure != nil { // 提示過一會兒就收起來
                 var later = now
-                later.failed = false; later.date = now.date.addingTimeInterval(10)
+                later.failure = nil; later.date = now.date.addingTimeInterval(10)
                 entries.append(later)
             }
             // 過了半夜換成新的一天，不用等下次更新
             var tomorrow = now
-            tomorrow.failed = false; tomorrow.date = Calendar.current.startOfDay(for: now.date.addingTimeInterval(86_400))
+            tomorrow.failure = nil; tomorrow.date = Calendar.current.startOfDay(for: now.date.addingTimeInterval(86_400))
             if tomorrow.date > entries.last!.date { entries.append(tomorrow) }
             completion(Timeline(entries: entries, policy: .after(now.date.addingTimeInterval(30 * 60))))
         }
