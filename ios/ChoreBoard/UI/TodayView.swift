@@ -253,18 +253,17 @@ private struct DoersSheet: View {
     var body: some View {
         SheetForm(title: item.chore.title, confirm: "確定", canConfirm: !board.ordered(selection).isEmpty,
                   onConfirm: { model.setDoers(item.id, board.ordered(selection)) }) {
-            if model.canRepeat(item.id) {
+            let canRepeat = model.canRepeat(item.id), canUndo = !item.again && model.item(item.id)?.done == true
+            // 放在最上面，視窗只開一半也看得到
+            if canRepeat || canUndo || item.again {
                 Section {
-                    Button("再做一次", systemImage: "plus.circle") { dismiss(); model.doAgain(item.id) }
-                } footer: { Text("今天又做了一次就按這裡，會多記一次，算你做的。") }
+                    if canRepeat { Button("再做一次", systemImage: "plus.circle") { dismiss(); model.doAgain(item.id) } }
+                    if canUndo { Button("復原成還沒做", systemImage: "arrow.uturn.backward") { dismiss(); model.undo(item.id) } }
+                    if item.again { Button("刪掉這一次", systemImage: "trash", role: .destructive) { dismiss(); model.removeAgain(item.id) } }
+                } footer: { if canRepeat { Text("「再做一次」會多記一次，算你做的。") } }
             }
             Section { PeoplePicker(members: board.memberList, selection: $selection) } header: { Text(item.nth > 1 ? "第 \(item.nth) 次是誰做的" : "是誰做的") } footer: {
                 Text("可以選好幾位，每人各算一件。")
-            }
-            if item.again {
-                Button("刪掉這一次", role: .destructive) { dismiss(); model.removeAgain(item.id) }
-            } else if model.item(item.id)?.done == true {
-                Button("復原成還沒做") { dismiss(); model.undo(item.id) }
             }
         }
         .presentationDetents([.medium, .large])

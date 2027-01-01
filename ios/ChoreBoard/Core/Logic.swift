@@ -328,7 +328,7 @@ enum Logic {
     static func finishedDays(_ b: Board, from: Day, until: Day?) -> [(day: Day, items: [Item])] {
         let nth = nthOfDay(b, from, until)
         return Dictionary(grouping: done(b, from, until), by: \.date).sorted { $0.key > $1.key }.map { day, list in
-            (day: day, items: list.stableSorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }.map { Item(finished: $0, b.chores[$0.choreId], nth: nth[$0.id] ?? 1) })
+            (day: day, items: list.stableSorted { ($0.doneAt ?? 0, nth[$0.id] ?? 1) > ($1.doneAt ?? 0, nth[$1.id] ?? 1) }.map { Item(finished: $0, b.chores[$0.choreId], nth: nth[$0.id] ?? 1) })
         }
     }
 
