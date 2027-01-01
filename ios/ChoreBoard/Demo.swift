@@ -3,7 +3,7 @@ import Foundation
 
 /// 給畫面測試用的示範資料，不會編進正式版
 enum Demo {
-    static func modelForUITests() -> AppModel? {
+    @MainActor static func modelForUITests() -> AppModel? {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-uitest") else { return nil }
         let folder = URL.temporaryDirectory.appending(path: "uitest-\(UUID().uuidString)")
