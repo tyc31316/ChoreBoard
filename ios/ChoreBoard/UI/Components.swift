@@ -175,13 +175,10 @@ struct ChipPicker<Value: Hashable>: View {
     }
 }
 
-/// 每個分頁共用的蜂蜜黃頁首，固定在最上面，右上角是設定
-struct HoneyHeader<Trailing: View, Below: View>: View {
-    @State private var settings = false
+/// 每個分頁共用的蜂蜜黃頁首，固定在最上面，右上角是歐拉
+struct HoneyHeader<Below: View>: View {
     var title: String
     var caption: String?
-    var board: Board
-    @ViewBuilder var trailing: Trailing
     @ViewBuilder var below: Below
 
     var body: some View {
@@ -190,11 +187,7 @@ struct HoneyHeader<Trailing: View, Below: View>: View {
                 // 字太長就縮小，不要斷成兩行
                 Text(title).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                 Spacer()
-                trailing
-                Button { settings = true } label: {
-                    Image(systemName: "gearshape").font(.title2).frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
-                }
-                .accessibilityLabel("設定")
+                Dog(size: 52)
             }
             .frame(minHeight: 52) // 和歐拉的照片一樣高，每個分頁的標題才會在同一個位置
             if let caption { Text(caption).font(.subheadline) }
@@ -206,8 +199,6 @@ struct HoneyHeader<Trailing: View, Below: View>: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 36).padding(.top, 8).padding(.bottom, 14)
         .background(Brand.honey, ignoresSafeAreaEdges: .top)
-        // 放在最外層，設定視窗才不會跟著用頁首的顏色和字級
-        .sheet(isPresented: $settings) { SettingsView(board: board) }
     }
 }
 

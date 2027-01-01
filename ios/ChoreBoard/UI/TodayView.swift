@@ -43,9 +43,7 @@ struct TodayView: View {
 
     private func header(_ items: [Item]) -> some View {
         let active = items.filter { !$0.off }
-        return HoneyHeader(title: board.chores.isEmpty ? "還沒有家事" : Logic.headline(items), caption: "\(board.familyName)・\(Wording.long(model.today))", board: board) {
-            if items.contains(where: { !$0.done && !$0.off }), !typeSize.isAccessibilitySize { Dog(size: 52) }
-        } below: {
+        return HoneyHeader(title: board.chores.isEmpty ? "還沒有家事" : Logic.headline(items), caption: "\(board.familyName)・\(Wording.long(model.today))") {
             if !active.isEmpty { ProgressBar(items: active, tint: Brand.ink) }
         }
     }
@@ -208,7 +206,7 @@ private struct DeferButtons: View {
     var then: () -> Void = {}
 
     var body: some View {
-        if !item.chore.isOn(model.today + 1) {
+        if model.board?.planned(item.chore, model.today + 1) == nil {
             Button("延到明天", systemImage: "moon") { then(); model.snooze(item.id) }.tint(swipe ? .indigo : nil)
         }
         Button(item.chore.rule == .once ? "跳過，不做了" : "跳過這次", systemImage: "forward.end") { then(); model.skip(item.id) }.tint(swipe ? .gray : nil)
@@ -272,7 +270,7 @@ private struct FinishedSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(.systemGroupedBackground))
-        .sheet(isPresented: $repeating) { AgainSheet(board: board, finished: finished) { dismiss() } }
+        .sheet(isPresented: $repeating) { AgainSheet(board: board, title: finished.chore.title) { dismiss(); model.doAgain(finished.times[0].id, by: $0) } }
     }
 
     private var list: some View {
@@ -306,17 +304,18 @@ private struct FinishedSheet: View {
 }
 
 /// 再排一次，先選誰做
-private struct AgainSheet: View {
+struct AgainSheet: View {
     @Environment(AppModel.self) private var model
     @State private var selection: Set<String>?
     var board: Board
-    var finished: Finished
-    var then: () -> Void
+    var title: String
+    /// 選好的人
+    var onAdd: ([String]) -> Void
 
     var body: some View {
         let picked = selection ?? Set([model.me].compactMap { $0 })
-        SheetForm(title: "再做一次", confirm: "加入", onConfirm: { then(); model.doAgain(finished.times[0].id, by: board.ordered(picked)) }) {
-            Section { PeoplePicker(members: board.memberList, selection: Binding { picked } set: { selection = $0 }) } header: { Text("「\(finished.chore.title)」這次誰做") } footer: {
+        SheetForm(title: "再做一次", confirm: "加入", onConfirm: { onAdd(board.ordered(picked)) }) {
+            Section { PeoplePicker(members: board.memberList, selection: Binding { picked } set: { selection = $0 }) } header: { Text("「\(title)」這次誰做") } footer: {
                 Text("會排進今天的家事。可以選好幾位一起做，都不選就是開放認領。")
             }
         }

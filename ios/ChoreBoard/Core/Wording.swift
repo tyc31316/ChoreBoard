@@ -12,9 +12,16 @@ enum Wording {
     static func long(_ d: Day) -> String { let v = d.ymd; return "\(v.month)月\(v.day)日 \(weekday(d))" }
     static func ago(_ days: Int) -> String { days == 0 ? "今天" : days == 1 ? "昨天" : "\(days) 天前" }
 
+    /// 加總後的時間，例如「1 小時 20 分」
+    static func duration(_ minutes: Int) -> String {
+        let h = minutes / 60, m = minutes % 60
+        return h == 0 ? "\(m) 分" : m == 0 ? "\(h) 小時" : "\(h) 小時 \(m) 分"
+    }
+
     static func schedule(_ c: Chore, today: Day) -> String {
         switch c.rule {
         case .daily: return "每天"
+        case .interval: return "每 \(c.every) 天"
         case .weekly: return "每週" + weekOrder.filter(c.days.contains).map { weekdays[$0] }.joined(separator: "、")
         case .monthly:
             if c.every == 1 { return "每月 \(c.monthDay ?? 1) 日" }

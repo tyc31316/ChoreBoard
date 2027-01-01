@@ -21,6 +21,7 @@ extension Chore {
     func isOn(_ day: Day) -> Bool {
         switch rule {
         case .daily: return true
+        case .interval: return false // 要看上次哪天做，見 Board.due
         case .weekly: return days.contains(day.weekday)
         case .once: return date == day
         case .monthly:
@@ -42,6 +43,7 @@ extension Chore {
     func currentOccurrence(_ today: Day) -> Day? {
         switch rule {
         case .daily: return today
+        case .interval: return nil
         case .once: return date.flatMap { $0 <= today ? $0 : nil }
         case .weekly, .monthly:
             let first = max(startOf ?? today - span, today - span)
@@ -53,7 +55,7 @@ extension Chore {
 
     func nextOccurrence(_ today: Day) -> Day? {
         switch rule {
-        case .daily: return nil
+        case .daily, .interval: return nil
         case .once: return date.flatMap { $0 > today ? $0 : nil }
         case .weekly, .monthly: return (1...span).lazy.map { today + $0 }.first(where: isOn)
         }
@@ -61,8 +63,51 @@ extension Chore {
 
     /// 兩件家事的排定時間是否一樣
     func samePlan(as other: Chore) -> Bool {
-        rule == other.rule && days == other.days && monthDay == other.monthDay && every == other.every
+        if rule == .interval { return other.rule == .interval && every == other.every && start == other.start }
+        return rule == other.rule && days == other.days && monthDay == other.monthDay && every == other.every
             && (every == 1 || Logic.samePhase(start, other.start, every))
+    }
+}
+
+/// 家事排定的某一次
+struct Slot: Equatable {
+    var day: Day
+    var id: String
+}
+
+extension Board {
+    /// 上次做完或跳過是哪天，只看 before 之前的
+    func last(_ c: Chore, before: Day? = nil) -> Day? {
+        entries.values.lazy.filter { $0.choreId == c.id && ($0.done || $0.skipped) && (before == nil || $0.date < before!) }.map(\.date).max()
+    }
+
+    /// 做完後隔幾天的家事，下一次是哪天：從上次做完（或跳過）的那天重新算。
+    /// 剛改過天數的，之前的日子不算晚
+    func due(_ c: Chore, before: Day? = nil) -> Day? {
+        guard let last = last(c, before: before) else { return c.start ?? c.since }
+        return max(last + c.every, c.since ?? last)
+    }
+
+    /// 還沒做的那一次。id 用上次做完的日子，不用到期日，這樣改天數時認領的人還在，也不會和別次重複
+    private func open(_ c: Chore) -> Slot? {
+        due(c).map { Slot(day: $0, id: "\(c.id)_" + (last(c).map { "after-\($0.key)" } ?? "first")) }
+    }
+
+    /// 最近一次排定的（含今天）
+    func current(_ c: Chore, _ today: Day) -> Slot? {
+        if c.rule == .interval { return open(c).flatMap { $0.day <= today ? $0 : nil } }
+        return c.currentOccurrence(today).map { Slot(day: $0, id: c.entryID($0)) }
+    }
+
+    func next(_ c: Chore, _ today: Day) -> Slot? {
+        if c.rule == .interval { return open(c).flatMap { $0.day > today ? $0 : nil } }
+        return c.nextOccurrence(today).map { Slot(day: $0, id: c.entryID($0)) }
+    }
+
+    /// 那天有沒有排；過去的不準，只用來看今天以後
+    func planned(_ c: Chore, _ day: Day) -> Slot? {
+        if c.rule == .interval { return open(c).flatMap { $0.day == day ? $0 : nil } }
+        return c.isOn(day) ? Slot(day: day, id: c.entryID(day)) : nil
     }
 }
 
@@ -86,10 +131,11 @@ struct Item: Identifiable, Equatable {
     /// 今天不用做
     var off: Bool { snoozed || skipped }
 
-    init(_ chore: Chore, _ occurrence: Day, _ entry: Entry?, _ members: [String: Member], _ today: Day) {
+    init(_ chore: Chore, _ slot: Slot, _ entry: Entry?, _ members: [String: Member], _ today: Day) {
+        let occurrence = slot.day
         self.chore = chore
         self.occurrence = occurrence
-        id = chore.entryID(occurrence)
+        id = slot.id
         done = entry?.done ?? false
         doneBys = entry?.doneBys ?? []
         // 成員被移除後，家事回到待認領
@@ -113,8 +159,7 @@ struct Item: Identifiable, Equatable {
 
     /// 今天的「再做一次」
     init(again entry: Entry, _ chore: Chore, nth: Int, _ members: [String: Member], _ today: Day) {
-        self.init(chore, today, entry, members, today)
-        id = entry.id
+        self.init(chore, Slot(day: today, id: entry.id), entry, members, today)
         again = true
         self.nth = nth
     }
@@ -158,12 +203,19 @@ enum Logic {
         let again = Dictionary(grouping: b.entries.values.filter { $0.date == today && $0.again }, by: \.choreId)
         return b.choreList.flatMap { chore -> [Item] in
             var out: [Item] = []
-            func add(_ occurrence: Day, _ e: Entry?) {
+            func add(_ slot: Slot, _ e: Entry?) {
                 if let e, e.skipped || e.done, e.date != today { return }
-                out.append(Item(chore, occurrence, e, b.members, today))
+                out.append(Item(chore, slot, e, b.members, today))
             }
-            if let current = chore.currentOccurrence(today) { add(current, b.entries[chore.entryID(current)]) }
-            if let next = chore.nextOccurrence(today), let e = b.entries[chore.entryID(next)], e.early { add(next, e) }
+            if chore.rule == .interval {
+                // 做完就會排到下一次，所以今天做完的要從紀錄找回來
+                let closed = b.entryList.filter { $0.choreId == chore.id && $0.date == today && ($0.done || $0.skipped) && !$0.again }
+                for e in closed { add(Slot(day: b.due(chore, before: today) ?? today, id: e.id), e) }
+            }
+            if out.isEmpty {
+                if let current = b.current(chore, today) { add(current, b.entries[current.id]) }
+                if let next = b.next(chore, today), let e = b.entries[next.id], e.early { add(next, e) }
+            }
             // 做完的照時間排，還沒做的在後面
             let extra = (again[chore.id] ?? []).sorted { ($0.doneAt ?? .infinity, $0.id) < ($1.doneAt ?? .infinity, $1.id) }
             for e in extra { out.append(Item(again: e, chore, nth: out.count + 1, b.members, today)) }
@@ -174,12 +226,14 @@ enum Logic {
     /// 可以提前做的家事：下一次排定日還沒到，而且這一次已經做完或跳過
     static func upcoming(_ b: Board, _ today: Day) -> [Item] {
         b.choreList.compactMap { chore -> Item? in
-            guard let next = chore.nextOccurrence(today) else { return nil }
-            if let current = chore.currentOccurrence(today) {
-                let e = b.entries[chore.entryID(current)]
+            guard let next = b.next(chore, today) else { return nil }
+            // 今天剛做完，要再做就用「再做一次」
+            if chore.rule == .interval, b.last(chore) == today { return nil }
+            if let current = b.current(chore, today) {
+                let e = b.entries[current.id]
                 if !(e?.done ?? false), !(e?.skipped ?? false) { return nil }
             }
-            let e = b.entries[chore.entryID(next)]
+            let e = b.entries[next.id]
             return e?.done == true || e?.early == true ? nil : Item(chore, next, e, b.members, today)
         }.stableSorted { $0.occurrence < $1.occurrence }
     }
@@ -209,12 +263,13 @@ enum Logic {
         if day == today { return todayItems(b, today) }
         // 今天延後的家事，明天會再出現（明天本來就有排的不重複列）
         let moved = day != today + 1 ? [] : todayItems(b, today)
-            .filter { $0.snoozed && !$0.skipped && !$0.chore.isOn(day) }
-            .map { Item($0.chore, $0.occurrence, b.entries[$0.id], b.members, day) }
-        let planned = b.choreList.filter { $0.isOn(day) }.compactMap { c -> Item? in
-            let e = b.entries[c.entryID(day)]
+            .filter { $0.snoozed && !$0.skipped && b.planned($0.chore, day) == nil }
+            .map { Item($0.chore, Slot(day: $0.occurrence, id: $0.id), b.entries[$0.id], b.members, day) }
+        let planned = b.choreList.compactMap { c -> Item? in
+            guard let slot = b.planned(c, day) else { return nil }
+            let e = b.entries[slot.id]
             if let e, e.done || e.early || e.skipped { return nil }
-            return Item(c, day, e, b.members, day)
+            return Item(c, slot, e, b.members, day)
         }
         return (planned + moved).stableSorted { $0.chore.createdAt < $1.chore.createdAt }
     }
@@ -229,6 +284,15 @@ enum Logic {
     /// 每位家人做了幾件；一起做的每人各算一件
     static func memberCounts(_ b: Board, from: Day, until: Day? = nil) -> [String: Int] {
         done(b, from, until).flatMap(\.doneBys).reduce(into: [:]) { $0[$1, default: 0] += 1 }
+    }
+
+    /// 每位家人花了幾分鐘，用家事的「大概多久」加總；一起做的每人都算全部的時間。
+    /// 沒填時間（或已刪除）的家事不算，untimed 是有幾次
+    static func memberMinutes(_ b: Board, from: Day, until: Day? = nil) -> (minutes: [String: Int], untimed: Int) {
+        done(b, from, until).reduce(into: (minutes: [:], untimed: 0)) { out, e in
+            guard let m = b.chores[e.choreId]?.minutes else { out.untimed += 1; return }
+            for id in e.doneBys { out.minutes[id, default: 0] += m }
+        }
     }
 
     /// 某位家人每項家事各做了幾次，多的在前
@@ -260,13 +324,13 @@ enum Logic {
         return out
     }
 
-    /// 按頻率分區：每天、每週、每月、每 2 個月…每一年、只有一次
+    /// 按頻率分區：每天、每週、每月、每 2 個月…每一年、每幾天、只有一次
     static func byFrequency(_ chores: [Chore]) -> [(title: String, chores: [Chore])] {
         func rank(_ c: Chore) -> Int {
-            switch c.rule { case .daily: 0; case .weekly: 1; case .monthly: 1 + c.every; case .once: 99 }
+            switch c.rule { case .daily: 0; case .weekly: 1; case .monthly: 1 + c.every; case .interval: 50; case .once: 99 }
         }
         return Dictionary(grouping: chores, by: rank).sorted { $0.key < $1.key }.map { k, list in
-            (title: k == 0 ? "每天" : k == 1 ? "每週" : k == 99 ? "只有一次" : everyText(k - 1), chores: list)
+            (title: k == 0 ? "每天" : k == 1 ? "每週" : k == 50 ? "每幾天" : k == 99 ? "只有一次" : everyText(k - 1), chores: list)
         }
     }
 
@@ -274,18 +338,30 @@ enum Logic {
 
     // MARK: 家事分頁
 
-    /// 做完或跳過的一次性家事不用再管
-    static func activeChores(_ b: Board) -> [Chore] {
-        b.choreList.filter { c in
-            let e = b.entries[c.id]
-            return !(c.rule == .once && (e?.done == true || e?.skipped == true))
+    /// 要列出來的家事。做完的一次性家事留著，隨時可以再做一次，排在還要做的後面；從沒做過就跳過的不用再管
+    static func listedChores(_ b: Board, _ today: Day) -> [Chore] {
+        let all = b.choreList.filter { c in
+            c.rule != .once || b.entries[c.id]?.skipped != true || b.entries.values.contains { $0.choreId == c.id && $0.done }
         }.stableSorted { $0.createdAt < $1.createdAt }
+        let resting = Set(all.filter { isResting(b, $0, today) }.map(\.id))
+        return all.filter { !resting.contains($0.id) } + all.filter { resting.contains($0.id) }
+    }
+
+    /// 一次性家事已經做完或跳過
+    static func isClosed(_ b: Board, _ c: Chore) -> Bool {
+        guard c.rule == .once, let e = b.entries[c.id] else { return false }
+        return e.done || e.skipped
+    }
+
+    /// 一次性家事做完了，今天也沒有再排
+    static func isResting(_ b: Board, _ c: Chore, _ today: Day) -> Bool {
+        isClosed(b, c) && !b.entries.values.contains { $0.choreId == c.id && $0.again && $0.date == today && !$0.done }
     }
 
     /// 下一次要做是哪天；今天還沒做完的就是今天
     static func nextDay(_ b: Board, _ c: Chore, _ today: Day) -> Day? {
         if let i = todayItems(b, today).first(where: { $0.chore.id == c.id && !$0.done && !$0.skipped }) { return i.snoozed ? today + 1 : today }
-        return c.rule == .daily ? today + 1 : c.nextOccurrence(today)
+        return c.rule == .daily ? today + 1 : b.next(c, today)?.day
     }
 
     /// 可以挑來做的：今天還沒人認領的（晚了的在前），再來是之後才到期的
@@ -304,6 +380,7 @@ enum Logic {
     static func usualGap(_ c: Chore) -> Int? {
         switch c.rule {
         case .daily: return 1
+        case .interval: return c.every
         case .weekly:
             let d = c.days.sorted()
             guard let first = d.first else { return nil }
@@ -317,7 +394,7 @@ enum Logic {
     static func neglected(_ b: Board, _ today: Day, limit: Int = 3) -> [Neglected] {
         let last = Dictionary(b.entryList.filter(\.done).map { ($0.choreId, $0.date) }, uniquingKeysWith: max)
         return b.choreList.compactMap { c -> (Neglected, Double)? in
-            guard let gap = usualGap(c), let from = last[c.id] ?? c.since else { return nil }
+            guard let gap = usualGap(c), let from = last[c.id] ?? (c.rule == .interval ? c.start : nil) ?? c.since else { return nil }
             let days = today - from
             // 每天的家事漏一天很平常，不用提醒
             guard days > max(gap, 2) else { return nil }

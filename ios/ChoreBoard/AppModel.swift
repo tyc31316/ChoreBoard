@@ -129,7 +129,15 @@ import Observation
         var e = Entry(i.chore, id: id, date: today)
         e.early = i.early
         edit(&e, i)
-        change("「\(i.chore.title)」\(message)", [.save(e)])
+        var list = [Change.save(e)], note = ""
+        // 做完、跳過或復原都會改變下次的日期，網頁版要靠 date 才知道
+        if i.chore.rule == .interval, var b = board, var c = b.chores[i.chore.id] {
+            b.entries[id] = e
+            let due = b.due(c)
+            if let due, e.done || e.skipped { note = "，下次 \(Wording.date(due, today: today))" }
+            if c.date != due { c.date = due; list.append(.save(c)) }
+        }
+        change("「\(i.chore.title)」\(message)\(note)", list)
     }
 
     func claim(_ id: String) async {
@@ -161,6 +169,21 @@ import Observation
         refreshDay()
         guard canRepeat(id), let e = board?.entries[id], let c = board?.chores[e.choreId] else { return }
         change("「\(c.title)」再做一次", [.save(Entry(again: c, on: today, assignees: people))])
+    }
+
+    /// 做完的一次性家事再做一次，不限當天。今天才做完的照「再做一次」排；之前做完的重新排到今天，原本的紀錄留著
+    func doAgain(_ chore: Chore, by people: [String]) {
+        refreshDay()
+        guard let b = board, let c = b.chores[chore.id], Logic.isResting(b, c, today) else { return }
+        if canRepeat(c.id) { return doAgain(c.id, by: people) }
+        change("「\(c.title)」再做一次", reopen(c, on: today, by: people))
+    }
+
+    private func reopen(_ chore: Chore, on day: Day, by people: [String]) -> [Change] {
+        var c = chore
+        c.date = day
+        let old = board?.entries[c.id].flatMap { $0.done ? [Change.save($0.archived())] : nil } ?? []
+        return old + [.save(Entry(c, id: c.id, date: today, assignees: people)), .save(c)]
     }
 
     /// 還沒做的「再做一次」不做了
@@ -226,7 +249,12 @@ import Observation
         } else {
             c.since = .today // 改了時間就從今天重新起算
         }
+        if c.rule == .interval { c.date = board?.due(c) }
         if c.createdAt == 0 { c.createdAt = Date().timeIntervalSince1970 * 1000 }
+        // 做完的一次性家事改了日期，就是要再做一次
+        if let b = board, let old = b.chores[c.id], let day = c.date, day != old.date, old.rule == .once, Logic.isClosed(b, c) {
+            return change("已儲存「\(c.title)」", reopen(c, on: day, by: c.assignees))
+        }
         change("已儲存「\(c.title)」", [.save(c)])
     }
 

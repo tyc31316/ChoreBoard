@@ -190,6 +190,123 @@ import XCTest
         XCTAssertTrue(Logic.pickable(model.board!, today).isEmpty)
     }
 
+    func testIntervalCountsFromTheDayItWasDone() async {
+        let c = add(.interval) { $0.every = 10; $0.start = .today }, store = model.store
+        func chore() -> Chore { model.board!.chores[c.id]! }
+        func open(_ day: Day) -> Item? { Logic.todayItems(model.board!, day).first { !$0.done } }
+        XCTAssertEqual(chore().date, today)
+        let first = open(today)!.id
+        // 晚三天才做：從做的那天重新算，不是從到期那天
+        XCTAssertEqual(open(today + 3)?.overdue, 3)
+        await model.claim(first)
+        model.finish(first)
+        XCTAssertEqual(entry(first)?.once, true)
+        XCTAssertEqual(Logic.nextDay(model.board!, chore(), today), today + 10)
+        XCTAssertEqual(chore().date, today + 10) // 網頁版看的
+        XCTAssertEqual(model.toast?.text, "「洗碗」完成了，下次 \(Wording.date(today + 10, today: today))")
+        XCTAssertEqual(Logic.todayItems(model.board!, today).map(\.id), [first]) // 還能復原
+        XCTAssertTrue(Logic.upcoming(model.board!, today).isEmpty)
+        XCTAssertEqual(Logic.dayItems(model.board!, today + 10, today).count, 1)
+        XCTAssertTrue(Logic.todayItems(model.board!, today + 9).isEmpty)
+        XCTAssertEqual(open(today + 12)?.overdue, 2)
+
+        // 再做一次不影響下次的日期
+        model.doAgain(first, by: [me])
+        XCTAssertEqual(Logic.todayItems(model.board!, today).map(\.nth), [1, 2])
+        model.cancelAgain(open(today)!.id)
+
+        model.undo(first)
+        XCTAssertEqual(open(today)?.id, first)
+        XCTAssertEqual(chore().date, today)
+        model.skip(first)
+        XCTAssertEqual(Logic.nextDay(model.board!, chore(), today), today + 10)
+        model.restore(first)
+        XCTAssertEqual(open(today)?.id, first)
+
+        // 上次是四天前：可以提前做，做完從今天算；復原就回到原本的日期
+        var e = Entry(c, id: first, date: today - 4)
+        e.finish(by: ["dad"])
+        store.apply(.save(e), in: model.code!) { XCTFail("\($0)") }
+        let next = Logic.upcoming(model.board!, today)[0]
+        XCTAssertEqual(next.occurrence, today + 6)
+        await model.take([next.id])
+        XCTAssertEqual(open(today)?.early, true)
+        model.finish(next.id)
+        XCTAssertEqual(Logic.todayItems(model.board!, today).map(\.occurrence), [today + 6])
+        XCTAssertEqual(chore().date, today + 10)
+        model.undo(next.id)
+        XCTAssertEqual(chore().date, today + 6)
+
+        // 改天數：認領的人還在；改短了不會一下子變成晚很多天
+        var shorter = chore()
+        shorter.every = 2
+        model.save(shorter)
+        XCTAssertEqual(open(today)?.id, next.id)
+        XCTAssertEqual(open(today)?.overdue, 0)
+        XCTAssertEqual(open(today)?.assignees, [me])
+        // 只改名字不重算
+        var renamed = chore()
+        renamed.title = "澆花"; renamed.since = nil
+        model.save(renamed)
+        XCTAssertEqual(chore().since, today)
+        XCTAssertEqual(chore().every, 2)
+    }
+
+    func testFinishedOnceCanBeDoneAgainAnyDay() {
+        let c = add(.once) { $0.date = .today - 9; $0.assignees = ["dad"] }, skipped = add(.once) { $0.date = .today }
+        func chore() -> Chore { model.board!.chores[c.id]! }
+        func listed() -> [String] { Logic.listedChores(model.board!, today).map(\.id) }
+        model.skip(skipped.id)
+        XCTAssertEqual(listed(), [c.id]) // 從沒做過就跳過的不留
+        model.doAgain(chore(), by: [me])
+        XCTAssertNil(entry(c.id)) // 還沒做完不能再做一次
+
+        // 五天前做完
+        var e = Entry(c, id: c.id, date: today - 5)
+        e.finish(by: ["dad"])
+        model.store.apply(.save(e), in: model.code!) { XCTFail("\($0)") }
+        XCTAssertEqual(listed(), [c.id])
+        XCTAssertTrue(Logic.isResting(model.board!, chore(), today))
+        model.doAgain(chore(), by: [me])
+        XCTAssertFalse(Logic.isResting(model.board!, chore(), today))
+        XCTAssertEqual(chore().date, today)
+        XCTAssertEqual(model.item(c.id)?.assignees, [me])
+        XCTAssertEqual(model.item(c.id)?.overdue, 0)
+        XCTAssertEqual(Logic.finished(model.board!, on: today - 5).map(\.people), [["dad"]]) // 以前的紀錄還在
+        model.finish(c.id)
+        XCTAssertEqual(Logic.memberCounts(model.board!, from: today - 9), ["dad": 1, me: 1])
+
+        // 今天才做完的，照原本的「再做一次」
+        model.doAgain(chore(), by: [])
+        XCTAssertEqual(Logic.todayItems(model.board!, today).filter { $0.chore.id == c.id }.map(\.nth), [1, 2])
+        model.cancelAgain(Logic.todayItems(model.board!, today).first { $0.again }!.id)
+
+        // 改日期也算再做一次；跳過了還是留著
+        var moved = chore()
+        moved.date = today + 3
+        model.save(moved)
+        XCTAssertEqual(Logic.nextDay(model.board!, chore(), today), today + 3)
+        XCTAssertEqual(Logic.memberCounts(model.board!, from: today - 9), ["dad": 1, me: 1])
+        moved.date = today
+        model.save(moved)
+        model.skip(c.id)
+        XCTAssertTrue(Logic.isResting(model.board!, chore(), today))
+        XCTAssertEqual(listed(), [c.id])
+    }
+
+    func testSwitchingToInterval() {
+        // 原本每天做、今天做完了，改成每 5 天：從今天算
+        var c = add(.daily)
+        model.finish(c.entryID(today))
+        c.rule = .interval; c.every = 5; c.start = today
+        model.save(c)
+        XCTAssertEqual(Logic.nextDay(model.board!, model.board!.chores[c.id]!, today), today + 5)
+        XCTAssertEqual(Logic.todayItems(model.board!, today).map(\.done), [true])
+        let later = Logic.todayItems(model.board!, today + 5)
+        XCTAssertEqual(later.map(\.done), [false])
+        XCTAssertEqual(later.map(\.overdue), [0])
+    }
+
     func testClassifyKeepsPlan() {
         var c = add(.weekly) { $0.days = [1]; $0.since = .today - 9 }
         let since = c.since
@@ -212,8 +329,21 @@ import XCTest
         XCTAssertEqual(Logic.neglected(board(.weekly, days: [1], last: 8), today).first?.daysAgo, 8)
         XCTAssertEqual(Logic.neglected(board(.weekly, days: [1, 4], last: 5), today).count, 1)
         XCTAssertEqual(Logic.neglected(board(.daily, last: 2), today).count, 0)
+        XCTAssertEqual(Logic.neglected(board(.interval, every: 10, last: 10), today).count, 0)
+        XCTAssertEqual(Logic.neglected(board(.interval, every: 10, last: 11), today).count, 1)
         XCTAssertEqual(Logic.neglected(board(.monthly, every: 2, last: 62), today).count, 0)
         XCTAssertEqual(Logic.neglected(board(.monthly, every: 2, last: 73), today).count, 1)
         XCTAssertNil(Logic.neglected(board(.monthly, last: nil), today).first?.daysAgo)
+    }
+
+    func testMemberMinutes() {
+        let long = add(.daily) { $0.minutes = 60 }, short = add(.daily) { $0.minutes = 5 }, untimed = add(.daily)
+        model.finish(long.entryID(today), by: ["dad"])
+        model.finish(short.entryID(today), by: ["dad", me])
+        model.finish(untimed.entryID(today), by: [me])
+        let r = Logic.memberMinutes(model.board!, from: today)
+        XCTAssertEqual(r.minutes, ["dad": 65, me: 5])
+        XCTAssertEqual(r.untimed, 1)
+        XCTAssertEqual([0, 45, 60, 80].map(Wording.duration), ["0 分", "45 分", "1 小時", "1 小時 20 分"])
     }
 }

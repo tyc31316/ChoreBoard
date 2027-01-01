@@ -48,11 +48,11 @@ final class LogicParityTests: XCTestCase {
         func some(_ r: inout Random) -> [String] { ghosts.filter { _ in Int.random(in: 0..<4, using: &r) == 0 } }
         var chores: [(String, Fields)] = [], entries: [(String, Fields)] = []
         for n in 0..<Int.random(in: 1...12, using: &r) {
-            let id = String(format: "c%02d", n), rule = Repeat.allCases.randomElement(using: &r)!
+            let id = String(format: "c%02d", n), rule = [Repeat.daily, .weekly, .monthly, .once].randomElement(using: &r)! // 網頁版沒有 interval
             var f: Fields = ["id": id, "title": "家事\(n)", "repeat": rule.rawValue, "createdAt": Int.random(in: 1...5, using: &r)]
             if Bool.random(using: &r) { f["assignees"] = some(&r) } else if Bool.random(using: &r) { f["assignee"] = "m1" }
             switch rule {
-            case .daily: break
+            case .daily, .interval: break
             case .weekly: f["days"] = (0..<7).filter { _ in Int.random(in: 0..<3, using: &r) == 0 }
             case .monthly:
                 f["monthDay"] = Int.random(in: 1...31, using: &r)

@@ -17,7 +17,8 @@ private extension Dictionary where Key == String, Value == Any {
 func orNull(_ value: Any?) -> Any { value ?? NSNull() }
 
 enum Repeat: String, CaseIterable, Identifiable {
-    case daily, weekly, monthly, once
+    /// interval 是做完後隔幾天再做。網頁版不認得，會當成 once，只看 date
+    case daily, weekly, monthly, interval, once
     var id: String { rawValue }
 }
 
@@ -46,11 +47,11 @@ struct Chore: Identifiable, Equatable {
     /// 每週家事的星期，0 是星期日
     var days: [Int] = []
     var monthDay: Int?
-    /// 每隔幾個月；舊資料沒有，等於 1
+    /// 每隔幾個月，或做完後隔幾天；舊資料沒有，等於 1
     var every = 1
-    /// 隔好幾個月的家事，第一次那個月的 1 號
+    /// 隔好幾個月的家事，第一次那個月的 1 號；做完後隔幾天的，第一次要做的那天
     var start: Day?
-    /// 一次性家事的日期
+    /// 一次性家事的日期。做完後隔幾天的家事也存下次的日期，但只給網頁版看，app 用 Board.due 算
     var date: Day?
     /// 新增或改過時間的家事從那天起算，之前的日子不算漏做
     var since: Day?
@@ -100,12 +101,12 @@ struct Entry: Identifiable, Equatable {
     /// 延後只管當天，隔天自動回來
     var snoozed: Day?
     var skipped = false
-    /// once 的紀錄不管多久以前都會載入；隔好幾個月的家事也要，不然會忘記上次做過
+    /// once 的紀錄不管多久以前都會載入；隔好幾個月或隔幾天的家事也要，不然會忘記上次做過
     var once = false
 
     init(_ chore: Chore, id: String, date: Day, assignees: [String] = []) {
         self.id = id; choreId = chore.id; self.date = date; self.assignees = assignees
-        once = chore.rule == .once || (chore.rule == .monthly && chore.every > 1)
+        once = chore.rule == .once || chore.rule == .interval || (chore.rule == .monthly && chore.every > 1)
     }
 
     init?(id: String, _ f: Fields) {
@@ -130,6 +131,14 @@ struct Entry: Identifiable, Equatable {
 
     init(again chore: Chore, on day: Day, assignees: [String]) {
         self.init(chore, id: "\(chore.id)_\(day.key)_\(Logic.newCode())", date: day, assignees: assignees)
+    }
+
+    /// 一次性家事的紀錄只有一個 id，改天要再做時，先把做完的這筆改存成別的 id 才不會被蓋掉。
+    /// id 是固定算出來的，兩支手機同時按也只會留下一筆
+    func archived() -> Entry {
+        var e = self
+        e.id = "\(choreId)_\(date.key)_\(Int(doneAt ?? 0))"
+        return e
     }
 
     /// assignee／doneBy 只放第一位，給還沒更新的網頁版看

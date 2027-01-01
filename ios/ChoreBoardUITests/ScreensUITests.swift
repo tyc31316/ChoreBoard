@@ -58,8 +58,8 @@ final class ScreensUITests: XCTestCase {
         tap("挑選常見家事")
         app.switches.firstMatch.switches.firstMatch.tap(); shot("04-常見家事"); tap("加入")
         see("今天還剩 1 件"); tap("我來做"); see("由你來做"); tap("完成"); see("今天的家事都做完了"); shot("05-都做完了")
-        tap("設定"); see("家庭代碼")
-        tap("離開這個看板"); tap("離開"); see("建立新家庭"); XCTAssertFalse(app.navigationBars["設定"].exists)
+        app.tabBars.buttons["設定"].tap(); see("家庭代碼")
+        tap("離開這個看板"); tap("離開"); see("建立新家庭")
     }
 
     func testToday() {
@@ -103,11 +103,15 @@ final class ScreensUITests: XCTestCase {
         see("還沒人做"); shot("50-深色今天")
         app.tabBars.buttons["家事"].tap(); see("廚房"); shot("54-深色家事")
         app.tabBars.buttons["紀錄"].tap(); shot("51-深色紀錄")
-        tap("設定"); see("家庭代碼"); shot("59-深色設定")
+        app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("59-深色設定")
         launch("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
         see("還沒人做"); shot("52-大字今天")
         app.tabBars.buttons["紀錄"].tap(); shot("53-大字紀錄")
-        app.swipeUp(); shot("55-大字很久沒做")
+        app.swipeUp(); shot("53b-大字比時間"); app.swipeUp(); shot("55-大字很久沒做")
+        app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("53c-大字上個月")
+        app.swipeUp(); shot("53d-大字上個月比時間"); row("爸爸").tap(); see("爸爸的成績"); app.swipeUp(); shot("53e-大字個人成績")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("59b-大字設定")
         app.tabBars.buttons["家事"].tap(); see("廚房"); shot("56-大字家事")
         app.tabBars.buttons["今天"].tap(); tap("挑幾件來做"); see("你有多少時間"); shot("57-大字挑家事"); checkPickBottom("58-大字挑家事滑到底")
     }
@@ -161,7 +165,7 @@ final class ScreensUITests: XCTestCase {
         launch("-demo")
         app.tabBars.buttons["家事"].tap(); see("廚房"); shot("20-家事依區域")
         app.segmentedControls.buttons["時間"].tap(); shot("21-家事依時間")
-        app.segmentedControls.buttons["日期"].tap(); see("今天"); shot("22-家事依日期")
+        app.segmentedControls.buttons["頻率"].tap(); see("每週"); shot("22-家事依頻率")
         app.segmentedControls.buttons["區域"].tap()
         app.swipeUp(); tap("一次分類好"); see("分類家事"); shot("23-分類"); tap("儲存"); see("分類好了")
         for _ in 0..<4 { app.swipeUp() }
@@ -178,33 +182,99 @@ final class ScreensUITests: XCTestCase {
         app.buttons["加入家事"].tap(); tap("新增家事"); see("家事名稱"); tap("取消")
         // 改了區域和時間，清單要跟著換
         row("清冷氣濾網").tap(); tap("編輯這件家事"); tap("院子"); tap("30 分"); tap("儲存"); see("已儲存「清冷氣濾網」")
-        app.navigationBars.buttons.firstMatch.tap(); app.segmentedControls.buttons["日期"].tap()
-        let edited = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@", "清冷氣濾網", "院子", "30 分")).firstMatch
+        app.navigationBars.buttons.firstMatch.tap()
+        let edited = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "清冷氣濾網", "30 分")).firstMatch
         for _ in 0..<4 where !edited.exists { app.swipeUp() }
         XCTAssertTrue(edited.exists)
         app.segmentedControls.buttons["區域"].tap(); see("院子"); shot("29-改完區域")
     }
 
+    func testInterval() {
+        launch("-demo")
+        app.tabBars.buttons["家事"].tap(); app.buttons["加入家事"].tap(); tap("新增家事")
+        type("Plants\n", into: "例如：洗碗") // 換行收起鍵盤，不然會蓋住下面的選項
+        for _ in 0..<4 where !app.segmentedControls.buttons["每幾天"].isHittable { app.swipeUp() }
+        app.segmentedControls.buttons["每幾天"].tap(); see("隔 3 天再做"); shot("80-每幾天")
+        let days = app.textFields["天數"]
+        days.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        days.typeText(XCUIKeyboardKey.delete.rawValue)
+        see("請輸入 1 到 365 天"); XCTAssertFalse(app.buttons["儲存"].isEnabled)
+        days.typeText("10"); see("隔 10 天再做"); shot("81-輸入天數")
+        app.toolbars.buttons["完成"].tap(); XCTAssertFalse(app.keyboards.firstMatch.exists); tap("儲存"); see("已儲存「Plants」")
+        app.tabBars.buttons["今天"].tap(); see("今天還剩 5 件")
+        for _ in 0..<4 where !row("Plants").isHittable { app.swipeUp() }
+        row("Plants").tap(); see("每 10 天"); shot("82-點開"); tap("完成了"); see("「Plants」完成了，下次"); shot("83-做完")
+        app.tabBars.buttons["家事"].tap()
+        for _ in 0..<5 where !row("Plants").isHittable { app.swipeUp() }
+        see("每 10 天・下次"); shot("84-家事列")
+        row("Plants").tap(); tap("編輯這件家事")
+        for _ in 0..<4 where !app.segmentedControls.buttons["每幾天"].isHittable { app.swipeUp() }
+        see("上次是"); XCTAssertFalse(text("第一次").exists); shot("85-做過之後編輯")
+    }
+
+    /// 每幾天和只有一次的家事，填了時間就在那個時間底下，沒填就在「還沒分類」
+    func testTimeGroupHasEveryKind() {
+        launch("-demo")
+        app.tabBars.buttons["家事"].tap()
+        for (name, rule, time) in [("Gap30", "每幾天", "30 分"), ("Once30", "只有一次", "30 分"), ("GapNone", "每幾天", nil), ("OnceNone", "只有一次", nil)] {
+            app.buttons["加入家事"].tap(); tap("新增家事"); type(name + "\n", into: "例如：洗碗")
+            if let time { tap(time) }
+            for _ in 0..<4 where !app.segmentedControls.buttons[rule].isHittable { app.swipeUp() }
+            app.segmentedControls.buttons[rule].tap(); tap("儲存"); see("已儲存「\(name)」")
+        }
+        app.segmentedControls.buttons["時間"].tap(); see("Gap30"); shot("86-依時間")
+        for name in ["Gap30", "Once30", "GapNone", "OnceNone"] {
+            for _ in 0..<4 where !row(name).exists { app.swipeUp() }
+            XCTAssertTrue(row(name).exists, name)
+        }
+        shot("87-依時間下半")
+    }
+
+    func testFinishedOnceStays() {
+        launch("-demo")
+        app.tabBars.buttons["家事"].tap(); app.buttons["加入家事"].tap(); tap("新增家事")
+        type("Shelf\n", into: "例如：洗碗")
+        for _ in 0..<4 where !app.segmentedControls.buttons["只有一次"].isHittable { app.swipeUp() }
+        app.segmentedControls.buttons["只有一次"].tap(); tap("儲存"); see("已儲存「Shelf」")
+        app.tabBars.buttons["今天"].tap()
+        for _ in 0..<4 where !row("Shelf").isHittable { app.swipeUp() }
+        row("Shelf").tap(); tap("完成了"); see("「Shelf」完成了")
+        app.tabBars.buttons["家事"].tap(); app.segmentedControls.buttons["頻率"].tap(); see("每天")
+        for _ in 0..<4 where !app.buttons["再做一次：Shelf"].isHittable { app.swipeUp() }
+        shot("88-做完的單次"); tap("再做一次：Shelf"); see("這次誰做"); tap("加入"); see("「Shelf」再做一次")
+        XCTAssertFalse(app.buttons["再做一次：Shelf"].exists); shot("89-再做之後")
+        app.tabBars.buttons["今天"].tap(); see("第 2 次")
+    }
+
     func testRecords() {
         launch("-demo")
-        app.tabBars.buttons["紀錄"].tap(); see("家事競賽"); shot("30-紀錄")
-        app.swipeUp(); see("做完的家事"); shot("31-做完的家事"); app.swipeDown()
+        app.tabBars.buttons["紀錄"].tap(); see("比件數"); shot("30-紀錄")
+        app.swipeUp(); see("比時間"); shot("31-比時間"); app.swipeDown()
         app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("32-上個月")
         row("爸爸").tap(); see("爸爸的成績"); shot("33-個人成績")
+        // 逐件清單拿掉後，從單一家事的每日紀錄改是誰做的
+        app.tabBars.buttons["家事"].tap()
+        for _ in 0..<4 where !row("澆花").isHittable { app.swipeUp() }
+        row("澆花").tap(); see("多久做一次")
+        let day = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "星期", "小歐")).firstMatch
+        for _ in 0..<4 where !day.isHittable { app.swipeUp() }
+        shot("34-單一家事的每日紀錄"); day.tap(); see("復原成還沒做"); shot("35-改是誰做的")
+        tap("爸爸"); tap("確定")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "星期", "小歐", "爸爸")).firstMatch.waitForExistence(timeout: 8)); shot("36-改完是誰做的")
     }
 
     func testSettings() {
         launch("-demo")
-        // 齒輪在每個分頁的同一個位置，「＋」只在家事分頁
-        var gears: [CGRect] = []
-        for t in ["今天", "家事", "紀錄"] {
+        // 標題在每個分頁的同一個高度，「＋」只在家事分頁
+        var tops: [CGFloat] = []
+        for t in ["今天", "家事", "紀錄", "設定"] {
             app.tabBars.buttons[t].tap()
-            XCTAssertTrue(app.buttons["設定"].waitForExistence(timeout: 8))
-            gears.append(app.buttons["設定"].frame)
+            let title = app.staticTexts[t == "今天" ? "今天還剩 4 件" : t].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 8)); tops.append(title.frame.midY)
             XCTAssertEqual(app.buttons["加入家事"].isHittable, t == "家事", t)
         }
-        XCTAssertEqual(Set(gears.map { "\(Int($0.midX)),\(Int($0.midY))" }).count, 1, "\(gears)")
-        tap("設定"); see("家庭代碼"); shot("40-設定")
+        XCTAssertLessThan(tops.max()! - tops.min()!, 1, "\(tops)")
+        see("家庭代碼"); shot("40-設定")
         text("爸爸").tap(); see("上傳大頭貼"); shot("44-編輯家人")
     }
 }
