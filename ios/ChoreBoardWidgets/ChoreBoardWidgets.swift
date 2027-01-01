@@ -50,7 +50,8 @@ struct TodayWidget: Widget {
     private struct TodayView: View {
         @Environment(\.widgetFamily) private var family
         var entry: ChoreEntry
-        var body: some View { TodayWidgetView(entry: entry, large: family == .systemLarge) }
+        // iOS 27 按過按鈕後會停在上一個畫面，每次更新都整塊換掉才會重畫
+        var body: some View { ZStack { TodayWidgetView(entry: entry, large: family == .systemLarge).id(entry.date).transition(.identity) } }
     }
 }
 
