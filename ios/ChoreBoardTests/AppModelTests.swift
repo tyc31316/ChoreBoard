@@ -43,6 +43,53 @@ import XCTest
         XCTAssertEqual(entry(id)?.assignees, [me])
     }
 
+    func testDoAgain() async {
+        let c = add(.daily), id = c.entryID(today)
+        model.doAgain(id, by: [me])
+        XCTAssertEqual(model.board?.entries.count, 0) // 還沒做完不能再做一次
+        model.finish(id, by: ["dad"])
+        func items() -> [Item] { Logic.todayItems(model.board!, today) }
+        func times() -> [[String]] { Logic.finished(model.board!, on: today).first?.times.map(\.doneBys) ?? [] }
+
+        // 加入、換人、取消
+        model.doAgain(id, by: [me])
+        var extra = items()[1]
+        XCTAssertEqual([extra.nth, items().count], [2, 2])
+        XCTAssertEqual(Logic.openItems(items(), me: me).map(\.id), [extra.id])
+        XCTAssertEqual(Logic.headline(items()), "今天還剩 1 件")
+        XCTAssertEqual(times(), [["dad"]]) // 還沒做完不算
+        model.assign(extra.id, to: [])
+        XCTAssertEqual(items()[1].assignees, [])
+        await model.claim(extra.id)
+        XCTAssertEqual(items()[1].assignees, [me])
+        model.cancelAgain(extra.id)
+        XCTAssertEqual(items().map(\.id), [id])
+
+        // 做完後合成一列，競賽和次數都算
+        model.doAgain(id, by: [me])
+        extra = items()[1]
+        model.finish(extra.id)
+        XCTAssertEqual(entry(extra.id)?.again, true)
+        XCTAssertEqual(Logic.finished(model.board!, on: today).count, 1)
+        XCTAssertEqual(times(), [["dad"], [me]])
+        XCTAssertEqual(Logic.memberCounts(model.board!, from: today), ["dad": 1, me: 1])
+        XCTAssertEqual(Logic.choreStats(model.board!, c.id, today).week, 2)
+
+        // 刪掉第一次，由第二次補上，家事不會變回還沒做
+        model.removeTime(id)
+        XCTAssertEqual(times(), [[me]])
+        XCTAssertEqual(items().map(\.id), [id])
+        model.removeTime(id) // 只剩一次時只能復原
+        XCTAssertEqual(entry(id)?.done, true)
+
+        // 一次性家事也可以；沒做的隔天就不見
+        let once = add(.once) { $0.date = .today }
+        model.finish(once.id)
+        model.doAgain(once.id, by: [])
+        XCTAssertEqual(items().filter { $0.chore.id == once.id }.map(\.nth), [1, 2])
+        XCTAssertTrue(Logic.todayItems(model.board!, today + 1).allSatisfy { !$0.again })
+    }
+
     func testCannotClaimWhatSomeoneElseHas() async {
         let id = add(.daily).entryID(today)
         model.assign(id, to: ["dad"])

@@ -35,6 +35,7 @@ enum WidgetData {
         guard let s = space.session, let me = s.me, var board = space.board(s), let item = Logic.item(id, board, .today), !item.done else { return }
         let today = Day.today
         func decide(_ now: Entry?, _ exists: (String) -> Bool) -> Entry? {
+            if item.again, now == nil { return nil } // 家人剛取消「再做一次」
             var e = Entry(item.chore, id: id, date: today, assignees: [me])
             e.early = item.early
             switch action {

@@ -75,6 +75,29 @@ final class ScreensUITests: XCTestCase {
         row("洗碗").tap(); see("今天誰做"); tap("爸爸"); shot("14-指派"); tap("確定"); see("指派好了")
     }
 
+    func testDoAgain() {
+        launch("-demo")
+        see("今天還剩 4 件"); row("做完 1 件").tap()
+        for _ in 0..<4 where !row("澆花").isHittable { app.swipeUp() }
+        row("澆花").tap(); see("復原成還沒做"); shot("16-做完的家事")
+        tap("再做一次"); see("這次誰做"); shot("17-再做一次選人"); tap("加入")
+        // 出現在「輪到你」，只能完成、取消或換人
+        see("今天還剩 5 件"); app.swipeDown(); see("第 2 次"); shot("18-輪到你")
+        func open() { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "澆花", "第 2 次")).firstMatch.tap() }
+        open(); see("取消這次，不做了"); shot("19-再做一次的視窗")
+        for no in ["延到明天", "跳過這次", "編輯這件家事"] { XCTAssertFalse(app.buttons[no].exists, no) }
+        tap("取消這次，不做了"); see("今天還剩 4 件")
+        for _ in 0..<4 where !row("澆花").isHittable { app.swipeUp() }
+        row("澆花").tap(); tap("再做一次"); tap("加入"); see("今天還剩 5 件"); app.swipeDown()
+        open(); tap("完成了"); see("今天還剩 4 件")
+        // 還是一列，點進去才有每一次
+        XCTAssertTrue(row("做完 1 件").exists)
+        for _ in 0..<4 where !row("澆花").isHittable { app.swipeUp() }
+        see("2 次"); shot("16b-做了兩次")
+        row("澆花").tap(); see("做了 2 次"); shot("16c-每一次")
+        row("第 2 次").tap(); see("刪掉這一次"); shot("16d-第二次"); tap("刪掉這一次"); see("做了 1 次")
+    }
+
     func testDarkModeAndLargeText() {
         launch("-demo", "-dark")
         see("還沒人做"); shot("50-深色今天")

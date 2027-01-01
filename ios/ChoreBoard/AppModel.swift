@@ -150,6 +150,38 @@ import Observation
         }
     }
 
+    /// 今天做完的家事可以再排一次
+    func canRepeat(_ id: String) -> Bool {
+        guard let e = board?.entries[id] else { return false }
+        return e.done && e.date == today && board?.chores[e.choreId] != nil
+    }
+
+    /// people 是空的就開放認領
+    func doAgain(_ id: String, by people: [String]) {
+        refreshDay()
+        guard canRepeat(id), let e = board?.entries[id], let c = board?.chores[e.choreId] else { return }
+        change("「\(c.title)」再做一次", [.save(Entry(again: c, on: today, assignees: people))])
+    }
+
+    /// 還沒做的「再做一次」不做了
+    func cancelAgain(_ id: String) {
+        guard let e = board?.entries[id], e.again, !e.done else { return }
+        change("取消再做一次了", [.delete(.entries, id)])
+    }
+
+    /// 刪掉同一天做好幾次裡的一次。排定的那次不能直接刪，不然家事會變回還沒做，所以由下一次補上
+    func removeTime(_ id: String) {
+        guard var e = board?.entries[id], e.done else { return }
+        var list = [Change.delete(.entries, id)]
+        if !e.again {
+            guard let next = board?.entryList.filter({ $0.again && $0.done && $0.choreId == e.choreId && $0.date == e.date })
+                .min(by: { ($0.doneAt ?? 0) < ($1.doneAt ?? 0) }) else { return }
+            e.assignees = next.assignees; e.doneBys = next.doneBys; e.doneAt = next.doneAt
+            list = [.save(e), .delete(.entries, next.id)]
+        }
+        change("刪掉一次了", list)
+    }
+
     func undo(_ id: String) { setEntry(id, "改回還沒做") { $0.assignees = $1.assignees } }
     func snooze(_ id: String) { setEntry(id, "延到明天") { $0.assignees = $1.assignees; $0.snoozed = today } }
     func skip(_ id: String) { setEntry(id, "跳過了") { $0.assignees = $1.assignees; $0.skipped = true } }
