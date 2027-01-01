@@ -199,7 +199,8 @@ final class ScreensUITests: XCTestCase {
         days.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         days.typeText(XCUIKeyboardKey.delete.rawValue)
         see("請輸入 1 到 365 天"); XCTAssertFalse(app.buttons["儲存"].isEnabled)
-        days.typeText("10"); see("隔 10 天再做"); shot("81-輸入天數"); tap("儲存"); see("已儲存「Plants」")
+        days.typeText("10"); see("隔 10 天再做"); shot("81-輸入天數")
+        app.toolbars.buttons["完成"].tap(); XCTAssertFalse(app.keyboards.firstMatch.exists); tap("儲存"); see("已儲存「Plants」")
         app.tabBars.buttons["今天"].tap(); see("今天還剩 5 件")
         for _ in 0..<4 where !row("Plants").isHittable { app.swipeUp() }
         row("Plants").tap(); see("每 10 天"); shot("82-點開"); tap("完成了"); see("「Plants」完成了，下次"); shot("83-做完")
@@ -209,6 +210,24 @@ final class ScreensUITests: XCTestCase {
         row("Plants").tap(); tap("編輯這件家事")
         for _ in 0..<4 where !app.segmentedControls.buttons["每幾天"].isHittable { app.swipeUp() }
         see("上次是"); XCTAssertFalse(text("第一次").exists); shot("85-做過之後編輯")
+    }
+
+    /// 每幾天和只有一次的家事，填了時間就在那個時間底下，沒填就在「還沒分類」
+    func testTimeGroupHasEveryKind() {
+        launch("-demo")
+        app.tabBars.buttons["家事"].tap()
+        for (name, rule, time) in [("Gap30", "每幾天", "30 分"), ("Once30", "只有一次", "30 分"), ("GapNone", "每幾天", nil), ("OnceNone", "只有一次", nil)] {
+            app.buttons["加入家事"].tap(); tap("新增家事"); type(name + "\n", into: "例如：洗碗")
+            if let time { tap(time) }
+            for _ in 0..<4 where !app.segmentedControls.buttons[rule].isHittable { app.swipeUp() }
+            app.segmentedControls.buttons[rule].tap(); tap("儲存"); see("已儲存「\(name)」")
+        }
+        app.segmentedControls.buttons["時間"].tap(); see("Gap30"); shot("86-依時間")
+        for name in ["Gap30", "Once30", "GapNone", "OnceNone"] {
+            for _ in 0..<4 where !row(name).exists { app.swipeUp() }
+            XCTAssertTrue(row(name).exists, name)
+        }
+        shot("87-依時間下半")
     }
 
     func testRecords() {

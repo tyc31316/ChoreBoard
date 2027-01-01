@@ -9,6 +9,7 @@ struct ChoreEditor: View {
     @State private var every: Int
     /// 隔幾天，用文字才能直接打字
     @State private var gap: String
+    @FocusState private var typingGap: Bool
     @State private var first: Date
     @State private var monthDay: Int
     @State private var start: Day?
@@ -104,6 +105,9 @@ struct ChoreEditor: View {
             TextField("天數", text: $gap).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(minWidth: 44).fixedSize()
                 .onChange(of: gap) { gap = String(gap.filter(\.isNumber).prefix(3)) }
                 .accessibilityLabel("天數")
+                .focused($typingGap)
+                // 數字鍵盤沒有換行鍵，要給一顆按鈕才收得起來
+                .toolbar { ToolbarItemGroup(placement: .keyboard) { if typingGap { Spacer(); Button("完成") { typingGap = false } } } }
             Text("天")
             Stepper("天數", value: Binding { gapDays ?? 1 } set: { gap = String($0) }, in: 1...365).labelsHidden()
         }
