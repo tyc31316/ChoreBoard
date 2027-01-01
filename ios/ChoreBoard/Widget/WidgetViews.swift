@@ -20,7 +20,7 @@ struct TodayWidgetView: View {
 
     private func content(_ limit: Int) -> some View {
         let items = entry.items, active = items.filter { !$0.off }, open = Logic.openItems(items, me: entry.me)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: large ? 8 : 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(Logic.headline(items)).font(.headline).widgetAccentable()
                 Spacer()

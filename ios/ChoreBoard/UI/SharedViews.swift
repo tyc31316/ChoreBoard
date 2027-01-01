@@ -114,8 +114,9 @@ extension View {
 
 private struct Prominent: ViewModifier {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
     func body(content: Content) -> some View {
         content.buttonStyle(.borderedProminent)
-            .foregroundStyle(scheme == .dark ? Color(red: 0.2, green: 0.15, blue: 0.06) : .white)
+            .foregroundStyle(!enabled ? Color.secondary : scheme == .dark ? Color(red: 0.2, green: 0.15, blue: 0.06) : .white)
     }
 }

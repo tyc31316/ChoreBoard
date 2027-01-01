@@ -22,6 +22,7 @@ struct RecordsView: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     private struct Person: Hashable { var id: String }
     @State private var period = Period.month(0)
     @State private var doers: Item?
@@ -76,6 +77,7 @@ struct RecordsView: View {
                             }
                             Meter(value: score, of: top, color: Palette.color(m.color))
                         }
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     }
                 }
             }
@@ -101,16 +103,18 @@ struct RecordsView: View {
                 ForEach(list) { x in
                     // 已經有人認領的就不用再催
                     let free = Logic.pickable(board, model.today).first { $0.chore.id == x.chore.id }
-                    HStack {
+                    let now = Logic.todayItems(board, model.today).first { $0.chore.id == x.chore.id }
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout())
+                    layout {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(x.chore.title)
                             Text((x.daysAgo.map { "上次是 \($0) 天前" } ?? "最近還沒有人做過") + "・" + Wording.schedule(x.chore, today: model.today))
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
-                        Spacer()
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         if let free {
                             Button("今天做") { Task { await model.take([free.id]) } }.buttonStyle(.bordered).fontWeight(.semibold)
-                        } else { Text("有人做了").font(.subheadline).foregroundStyle(.secondary) }
+                        } else { Text(now?.off == true ? "今天不做" : "有人認領了").font(.subheadline).foregroundStyle(.secondary) }
                     }
                 }
             }

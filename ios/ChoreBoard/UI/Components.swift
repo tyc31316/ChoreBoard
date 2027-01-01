@@ -66,6 +66,7 @@ struct PersonRow: View {
                 detail?.font(.subheadline).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] } // 分隔線都從名稱開始
         }
         .contentShape(.rect)
     }
@@ -92,7 +93,7 @@ struct PeoplePicker: View {
             } label: {
                 HStack(spacing: 12) {
                     Avatar(member: m)
-                    Text(m.name).foregroundStyle(Color.primary)
+                    Text(m.name).foregroundStyle(Color.primary).alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     Spacer()
                     if on { Image(systemName: "checkmark").fontWeight(.semibold) }
                 }
@@ -136,6 +137,8 @@ struct SheetForm<Content: View>: View {
 
 /// 一排可以點的小選項，再點一次就取消。allName 有給的話，最前面多一個代表不限的選項
 struct ChipPicker<Value: Hashable>: View {
+    /// 字放大時選項跟著變寬，一排放少一點，才不會被截斷
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 68
     var options: [Value]
     @Binding var selection: Value?
     var allName: String?
@@ -146,7 +149,7 @@ struct ChipPicker<Value: Hashable>: View {
     }
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 8)], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: width), spacing: 8)], spacing: 8) {
             if let allName { chip(allName, on: selection == nil) { selection = nil } }
             ForEach(options, id: \.self) { o in
                 chip(name(o), on: selection == o) { selection = selection == o && allName == nil ? nil : o }
@@ -177,20 +180,21 @@ struct HoneyHeader<Trailing: View, Below: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let caption { Text(caption).font(.subheadline) }
             HStack {
-                Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                // 字太長就縮小，不要斷成兩行
+                Text(title).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                 Spacer()
                 trailing
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: 52) // 和歐拉的照片一樣高，每個分頁的標題才會在同一個位置
+            if let caption { Text(caption).font(.subheadline) }
             below
         }
         .foregroundStyle(Brand.ink)
         .tint(Brand.ink)
         // 字太大會把清單擠掉
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 14)
+        .padding(.horizontal, 36).padding(.top, 8).padding(.bottom, 14)
         .background(Brand.honey, ignoresSafeAreaEdges: .top)
     }
 }

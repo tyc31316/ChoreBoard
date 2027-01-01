@@ -62,6 +62,9 @@ enum Demo {
         finished(4, today, ["m3"])
         finished(7, today - 5, ["m2"])
         finished(5, today - 73, ["m2"])
+        finished(2, today - 9, ["m1"])
+        finished(3, today - 7, ["m1", "m3"])
+        finished(6, today - 1, ["m3"])
         for n in 1...40 {
             finished(0, today - n, [["m1"], ["m2"], ["m1", "m3"]][n % 3])
             if n % 2 == 0 { finished(1, today - n, ["m2"]) }

@@ -143,13 +143,13 @@ struct PickSheet: View {
         let when = i.overdue > 0 ? "" : i.early ? "原定 \(Wording.monthDay(i.occurrence)) \(Wording.weekday(i.occurrence))" : "今天"
         return Button { if on { picked.remove(i.id) } else { picked.insert(i.id) } } label: {
             HStack(spacing: 12) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? Color.accentColor : Color(.tertiaryLabel))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(i.chore.title).foregroundStyle(Color.primary)
-                    detailText(overdue: i.overdue, [when, board.names(i.assignees)])?.font(.subheadline).foregroundStyle(.secondary)
+                    detailText(overdue: i.overdue, [when, board.names(i.assignees)])?.font(.subheadline).foregroundStyle(Color.secondary)
                 }
                 Spacer()
-                if let m = i.chore.minutes { Text(Category.time(m)).font(.subheadline).foregroundStyle(.secondary) }
+                if let m = i.chore.minutes { Text(Category.time(m)).font(.subheadline).foregroundStyle(Color.secondary) }
             }
             .contentShape(.rect)
         }
@@ -167,5 +167,6 @@ struct PickSheet: View {
         }
         .prominent().controlSize(.large).disabled(items.isEmpty)
         .padding(.horizontal).padding(.vertical, 8)
+        .background(Color(.systemGroupedBackground)) // 清單捲到後面時不要透出來
     }
 }

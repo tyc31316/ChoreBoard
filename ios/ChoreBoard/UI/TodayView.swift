@@ -164,7 +164,7 @@ struct TodayView: View {
                 else { DeferButtons(item: i, swipe: false) }
                 Button("換人或編輯…", systemImage: "pencil") { sheet = .item(i) }
             } label: {
-                Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 44).contentShape(.rect)
+                Image(systemName: "ellipsis").foregroundStyle(Color.secondary).frame(width: 36, height: 44).contentShape(.rect)
             }
             .accessibilityLabel("「\(i.chore.title)」的其他動作")
         }
@@ -183,6 +183,9 @@ struct TodayView: View {
                 } else {
                     Button { claim(i) } label: { same("我來做") }.buttonStyle(.bordered).accessibilityLabel("我來做")
                 }
+            } else {
+                // 留一樣寬的空位，「⋯」才會上下對齊
+                Button {} label: { same("完成") }.buttonStyle(.bordered).hidden()
             }
         }
     }

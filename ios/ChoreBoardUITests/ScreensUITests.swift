@@ -29,7 +29,12 @@ final class ScreensUITests: XCTestCase {
         for _ in 0..<5 where !b.isHittable { app.swipeUp() }
         b.tap()
     }
-    private func row(_ title: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch }
+    /// 視窗後面可能有同名的列，要找點得到的那個
+    private func row(_ title: String) -> XCUIElement {
+        let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title))
+        _ = all.firstMatch.waitForExistence(timeout: 8)
+        return all.allElementsBoundByIndex.first(where: \.isHittable) ?? all.firstMatch
+    }
     private func type(_ value: String, into field: String) {
         let f = app.textFields[field]
         XCTAssertTrue(f.waitForExistence(timeout: 8))
@@ -56,7 +61,8 @@ final class ScreensUITests: XCTestCase {
         row("做完").tap(); app.swipeUp(); shot("11-今天下半"); app.swipeDown()
         app.buttons["「吸地拖地」的其他動作"].tap(); see("延到明天"); shot("12-其他動作")
         tap("延到明天"); see("「吸地拖地」延到明天")
-        tap("挑幾件來做"); see("你有多少時間"); tap("15 分內"); row("洗碗").tap(); shot("13-挑家事"); see("我來做這 1 件"); tap("關閉")
+        tap("挑幾件來做"); see("你有多少時間"); tap("15 分內"); row("洗碗").tap(); see("我來做這 1 件・約 15 分鐘"); shot("13-挑家事")
+        row("換床單").tap(); see("我來做這 2 件・約 30 分鐘"); tap("關閉")
         row("洗碗").tap(); see("今天誰做"); tap("爸爸"); shot("14-指派"); tap("確定"); see("指派好了")
         app.buttons["加入家事"].tap(); tap("新增家事"); see("家事名稱"); tap("取消")
     }
@@ -64,10 +70,14 @@ final class ScreensUITests: XCTestCase {
     func testDarkModeAndLargeText() {
         launch("-demo", "-dark")
         see("還沒人做"); shot("50-深色今天")
+        app.tabBars.buttons["家事"].tap(); see("廚房"); shot("54-深色家事")
         app.tabBars.buttons["紀錄"].tap(); shot("51-深色紀錄")
         launch("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
         see("還沒人做"); shot("52-大字今天")
         app.tabBars.buttons["紀錄"].tap(); shot("53-大字紀錄")
+        app.swipeUp(); shot("55-大字很久沒做")
+        app.tabBars.buttons["家事"].tap(); see("廚房"); shot("56-大字家事")
+        app.tabBars.buttons["今天"].tap(); tap("挑幾件來做"); see("你有多少時間"); shot("57-大字挑家事")
     }
 
     func testWidgetViews() {
@@ -121,9 +131,21 @@ final class ScreensUITests: XCTestCase {
         app.segmentedControls.buttons["時間"].tap(); shot("21-家事依時間")
         app.segmentedControls.buttons["日期"].tap(); see("今天"); shot("22-家事依日期")
         app.segmentedControls.buttons["區域"].tap()
-        tap("一次分類好"); see("分類家事"); shot("23-分類"); tap("儲存"); see("分類好了")
+        app.swipeUp(); tap("一次分類好"); see("分類家事"); shot("23-分類"); tap("儲存"); see("分類好了")
         row("倒垃圾").tap(); see("多久做一次"); shot("24-單一家事"); app.swipeUp(); shot("25-單一家事清單"); app.swipeDown()
         tap("編輯這件家事"); see("大概多久"); shot("26-編輯家事"); app.segmentedControls.buttons["每週"].tap(); shot("27-每週"); tap("取消")
+        // 分頁本身沒有導覽列，從左邊滑也要能返回
+        see("多久做一次")
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        edge.press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: 320, dy: 0)))
+        XCTAssertTrue(app.segmentedControls.buttons["區域"].waitForExistence(timeout: 8)); shot("28-左滑返回")
+        // 改了區域和時間，清單要跟著換
+        row("清冷氣濾網").tap(); tap("編輯這件家事"); tap("院子"); tap("30 分"); tap("儲存"); see("已儲存「清冷氣濾網」")
+        app.navigationBars.buttons.firstMatch.tap(); app.segmentedControls.buttons["日期"].tap()
+        let edited = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@", "清冷氣濾網", "院子", "30 分")).firstMatch
+        for _ in 0..<4 where !edited.exists { app.swipeUp() }
+        XCTAssertTrue(edited.exists)
+        app.segmentedControls.buttons["區域"].tap(); see("院子"); shot("29-改完區域")
     }
 
     func testRecords() {
