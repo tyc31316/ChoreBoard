@@ -1,0 +1,136 @@
+import XCTest
+@testable import ChoreBoard
+
+/// 從使用者的動作一路走到存檔，再讀回來檢查
+@MainActor final class AppModelTests: XCTestCase {
+    private var model: AppModel!
+    private var defaults: UserDefaults!
+    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private var me: String { model.me! }
+    private var today: Day { model.today }
+
+    override func setUp() async throws {
+        defaults = UserDefaults(suiteName: "test")!
+        defaults.removePersistentDomain(forName: "test")
+        model = AppModel(store: LocalStore(folder: folder), defaults: defaults)
+        await model.start()
+        await model.createFamily("陳家")
+        model.save(Member(id: "me", name: "媽媽", color: Palette.stored[0]), asMe: true)
+        model.save(Member(id: "dad", name: "爸爸", color: Palette.stored[1]), asMe: false)
+    }
+
+    private func add(_ rule: Repeat, _ edit: (inout Chore) -> Void = { _ in }) -> Chore {
+        var c = Chore(id: Logic.newCode(), title: "洗碗", rule: rule)
+        edit(&c)
+        model.save(c)
+        return model.board!.chores[c.id]!
+    }
+
+    private func entry(_ id: String) -> Entry? { model.board?.entries[id] }
+
+    func testClaimFinishUndo() async {
+        let id = add(.daily).entryID(today)
+        await model.claim(id)
+        XCTAssertEqual(entry(id)?.assignees, [me])
+        model.finish(id)
+        XCTAssertEqual(entry(id)?.done, true)
+        XCTAssertEqual(entry(id)?.doneBys, [me])
+        model.setDoers(id, ["dad", "me"])
+        XCTAssertEqual(entry(id)?.doneBys, ["dad", "me"])
+        XCTAssertNotNil(entry(id)?.doneAt)
+        model.undo(id)
+        XCTAssertEqual(entry(id)?.done, false)
+        XCTAssertEqual(entry(id)?.assignees, [me])
+    }
+
+    func testCannotClaimWhatSomeoneElseHas() async {
+        let id = add(.daily).entryID(today)
+        model.assign(id, to: ["dad"])
+        await model.claim(id)
+        XCTAssertEqual(entry(id)?.assignees, ["dad"])
+        XCTAssertEqual(model.toast?.text, "這件剛剛被別人認領了")
+        // 對方被移除後就能認領
+        model.delete(model.board!.members["dad"]!)
+        await model.claim(id)
+        XCTAssertEqual(entry(id)?.assignees, [me])
+    }
+
+    func testSnoozeSkipRestore() {
+        let c = add(.once) { $0.date = .today }, id = c.id
+        model.snooze(id)
+        XCTAssertEqual(model.item(id)?.snoozed, true)
+        XCTAssertEqual(Logic.dayItems(model.board!, today + 1, today).map(\.id), [id])
+        model.restore(id)
+        XCTAssertEqual(model.item(id)?.off, false)
+        model.skip(id)
+        XCTAssertEqual(model.item(id)?.skipped, true)
+    }
+
+    func testPullInEarly() {
+        let c = add(.weekly) { $0.days = [(self.today + 2).weekday]; $0.assignees = ["dad"] }
+        let id = c.entryID(today + 2)
+        XCTAssertEqual(Logic.upcoming(model.board!, today).map(\.id), [id])
+        model.pullIn(id)
+        XCTAssertEqual(Logic.todayItems(model.board!, today).map(\.id), [id])
+        XCTAssertEqual(entry(id)?.assignees, [me])
+        model.cancelEarly(id)
+        XCTAssertNil(entry(id))
+    }
+
+    func testChangingScheduleRestartsIt() {
+        var c = add(.weekly) { $0.days = [1]; $0.createdAt = 1 }
+        XCTAssertEqual(c.since, today)
+        // 只改名字不影響起算日
+        c.since = today - 30
+        model.delete(c)
+        let store = model.store
+        store.apply(.save(c), in: model.code!) { XCTFail("\($0)") }
+        var renamed = c
+        renamed.title = "掃地"; renamed.since = nil
+        model.save(renamed)
+        XCTAssertEqual(model.board!.chores[c.id]?.since, today - 30)
+        renamed.days = [2]
+        model.save(renamed)
+        XCTAssertEqual(model.board!.chores[c.id]?.since, today)
+    }
+
+    func testRemembersFamilyAfterRelaunch() async {
+        _ = add(.daily)
+        let again = AppModel(store: LocalStore(folder: folder), defaults: defaults)
+        await again.start()
+        XCTAssertEqual(again.myself?.name, "媽媽")
+        XCTAssertEqual(again.board, model.board)
+        again.leave()
+        XCTAssertNil(again.code)
+        let wrong = await again.join("ABCDEFGH2345")
+        XCTAssertEqual(wrong, "找不到這個家庭，請確認代碼")
+        let ok = await again.join("x/#join=" + model.code!)
+        XCTAssertNil(ok)
+        XCTAssertEqual(again.board?.familyName, "陳家")
+    }
+
+    func testCropStaysInsideThePhoto() {
+        var crop = Crop(size: CGSize(width: 400, height: 200))
+        crop.move(to: CGPoint(x: -50, y: 900), zoom: 1)
+        XCTAssertEqual(crop.rect, CGRect(x: 0, y: 0, width: 200, height: 200))
+        crop.move(to: CGPoint(x: 390, y: 10), zoom: 9)
+        XCTAssertEqual(crop.rect, CGRect(x: 350, y: 0, width: 50, height: 50))
+        // 右半邊是藍色：裁到右邊就只剩藍色
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 200)).image {
+            UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+            UIColor.blue.setFill(); $0.fill(CGRect(x: 200, y: 0, width: 200, height: 200))
+        }
+        let ready = Crop.prepare(image)
+        var right = Crop(size: ready.size)
+        right.move(to: CGPoint(x: ready.size.width, y: 0), zoom: 1)
+        let out = right.render(ready)
+        XCTAssertEqual(out.size, CGSize(width: 192, height: 192))
+        XCTAssertNotNil(Photo.image(Photo.dataURL(out)))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(out.cgImage!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertLessThan(pixel[0], 30)
+        XCTAssertGreaterThan(pixel[2], 200)
+    }
+}

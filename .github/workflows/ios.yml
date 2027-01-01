@@ -1,0 +1,35 @@
+name: iOS
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['ios/**', 'public/logic.js', 'firestore.rules', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: 啟動 Firebase 模擬器
+        run: |
+          cp ios/firebase.emulators.json firebase.emulators.json
+          npx --yes firebase-tools@15 emulators:start --project demo-choreboard --config firebase.emulators.json > emulators.log 2>&1 &
+      - name: 編譯並測試
+        run: |
+          set -o pipefail
+          xcodebuild test -project ios/ChoreBoard.xcodeproj -scheme ChoreBoard \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -parallel-testing-enabled NO -resultBundlePath result.xcresult 2>&1 | tee build.log \
+            | grep -E 'error:|warning: .*ios/ChoreBoard|Test Case|skipped|\*\* |Executed' || { tail -60 build.log; tail -20 emulators.log; exit 1; }
+      - name: 匯出截圖
+        if: always()
+        run: xcrun xcresulttool export attachments --path result.xcresult --output-path screenshots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: screenshots, retention-days: 7, if-no-files-found: ignore }

@@ -1,0 +1,248 @@
+import Foundation
+
+// 排程與統計規則，逐條對應網頁版的 public/logic.js。
+// LogicParityTests 會拿同一批資料同時跑兩邊，結果必須一樣。
+
+extension Sequence {
+    /// 同分時維持原本的順序，和 JavaScript 的 sort 一樣
+    func stableSorted(_ before: (Element, Element) -> Bool) -> [Element] {
+        enumerated().sorted { a, b in
+            if before(a.element, b.element) { return true }
+            if before(b.element, a.element) { return false }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+}
+
+extension Chore {
+    /// 一次性家事只有一筆紀錄；重複家事每個排定日一筆
+    func entryID(_ occurrence: Day) -> String { rule == .once ? id : "\(id)_\(occurrence.key)" }
+
+    func isOn(_ day: Day) -> Bool {
+        switch rule {
+        case .daily: return true
+        case .weekly: return days.contains(day.weekday)
+        case .once: return date == day
+        case .monthly:
+            // 該月沒有那一天（例如 31 日）就排在月底
+            guard let monthDay, day.day == min(monthDay, day.daysInMonth) else { return false }
+            guard every > 1, let start else { return true }
+            let gap = day.monthIndex - start.monthIndex
+            return gap >= 0 && gap % every == 0
+        }
+    }
+
+    private var startOf: Day? {
+        since ?? (createdAt > 0 ? Day(Date(timeIntervalSince1970: createdAt / 1000)) : nil)
+    }
+
+    private var span: Int { rule == .monthly ? 31 * every : 31 }
+
+    /// 最近一次排定日（含今天）。每週、每月沒做完會一直留到下一次排定日；每天的不累積
+    func currentOccurrence(_ today: Day) -> Day? {
+        switch rule {
+        case .daily: return today
+        case .once: return date.flatMap { $0 <= today ? $0 : nil }
+        case .weekly, .monthly:
+            let first = max(startOf ?? today - span, today - span)
+            var k = today
+            while k >= first { if isOn(k) { return k }; k = k - 1 }
+            return nil
+        }
+    }
+
+    func nextOccurrence(_ today: Day) -> Day? {
+        switch rule {
+        case .daily: return nil
+        case .once: return date.flatMap { $0 > today ? $0 : nil }
+        case .weekly, .monthly: return (1...span).lazy.map { today + $0 }.first(where: isOn)
+        }
+    }
+
+    /// 兩件家事的排定時間是否一樣
+    func samePlan(as other: Chore) -> Bool {
+        rule == other.rule && days == other.days && monthDay == other.monthDay && every == other.every
+            && (every == 1 || Logic.samePhase(start, other.start, every))
+    }
+}
+
+/// 某件家事在某一天的樣子
+struct Item: Identifiable, Equatable {
+    var chore: Chore
+    var occurrence: Day
+    var id: String
+    var done = false
+    var doneBys: [String] = []
+    var assignees: [String] = []
+    var early = false
+    var snoozed = false
+    var skipped = false
+    /// 晚了幾天
+    var overdue = 0
+    /// 今天不用做
+    var off: Bool { snoozed || skipped }
+
+    init(_ chore: Chore, _ occurrence: Day, _ entry: Entry?, _ members: [String: Member], _ today: Day) {
+        self.chore = chore
+        self.occurrence = occurrence
+        id = chore.entryID(occurrence)
+        done = entry?.done ?? false
+        doneBys = entry?.doneBys ?? []
+        // 成員被移除後，家事回到待認領
+        assignees = Logic.currentAssignees(chore, entry).filter { members[$0] != nil }
+        early = occurrence > today
+        snoozed = !done && entry?.snoozed == today
+        skipped = !done && (entry?.skipped ?? false)
+        overdue = done ? 0 : max(0, today - occurrence)
+    }
+
+    /// 過去某天完成的紀錄
+    init(finished entry: Entry, _ chore: Chore?) {
+        self.chore = chore ?? Chore(id: entry.choreId, title: Logic.deletedTitle, rule: .once)
+        occurrence = entry.date
+        id = entry.id
+        done = true
+        doneBys = entry.doneBys
+        assignees = entry.assignees
+    }
+}
+
+struct ChoreStats: Equatable {
+    var last: Entry?
+    var week = 0
+    var month = 0
+}
+
+enum Logic {
+    static let deletedTitle = "已刪除的家事"
+
+    static func currentAssignees(_ chore: Chore, _ entry: Entry?) -> [String] { entry?.assignees ?? chore.assignees }
+
+    static func samePhase(_ a: Day?, _ b: Day?, _ every: Int) -> Bool {
+        guard let a, let b else { return false }
+        return (a.monthIndex - b.monthIndex) % every == 0
+    }
+
+    /// 可以選的起始月：從日期還沒過的那個月開始，共 every 個（再往後就重複了）
+    static func startMonths(monthDay: Int, every: Int, today: Day) -> [Day] {
+        let first = min(monthDay, today.daysInMonth) >= today.day ? 0 : 1
+        return (0..<every).map { today.addingMonths(first + $0) }
+    }
+
+    /// 做完或跳過的留到當天結束，才能復原
+    static func todayItems(_ b: Board, _ today: Day) -> [Item] {
+        b.choreList.flatMap { chore -> [Item] in
+            var out: [Item] = []
+            func add(_ occurrence: Day, _ e: Entry?) {
+                if let e, e.skipped || e.done, e.date != today { return }
+                out.append(Item(chore, occurrence, e, b.members, today))
+            }
+            if let current = chore.currentOccurrence(today) { add(current, b.entries[chore.entryID(current)]) }
+            if let next = chore.nextOccurrence(today), let e = b.entries[chore.entryID(next)], e.early { add(next, e) }
+            return out
+        }.stableSorted { $0.overdue != $1.overdue ? $0.overdue > $1.overdue : $0.chore.createdAt < $1.chore.createdAt }
+    }
+
+    /// 可以提前做的家事：下一次排定日還沒到，而且這一次已經做完或跳過
+    static func upcoming(_ b: Board, _ today: Day) -> [Item] {
+        b.choreList.compactMap { chore -> Item? in
+            guard let next = chore.nextOccurrence(today) else { return nil }
+            if let current = chore.currentOccurrence(today) {
+                let e = b.entries[chore.entryID(current)]
+                if !(e?.done ?? false), !(e?.skipped ?? false) { return nil }
+            }
+            let e = b.entries[chore.entryID(next)]
+            return e?.done == true || e?.early == true ? nil : Item(chore, next, e, b.members, today)
+        }.stableSorted { $0.occurrence < $1.occurrence }
+    }
+
+    /// 日曆某一天的家事。過去只列完成的（家事可能事後才新增或改過，不能回推當天沒做什麼）；未來列預定的
+    static func dayItems(_ b: Board, _ day: Day, _ today: Day) -> [Item] {
+        if day < today {
+            return b.entryList.filter { $0.done && $0.date == day }
+                .stableSorted { ($0.doneAt ?? 0) < ($1.doneAt ?? 0) }
+                .map { Item(finished: $0, b.chores[$0.choreId]) }
+        }
+        if day == today { return todayItems(b, today) }
+        // 今天延後的家事，明天會再出現（明天本來就有排的不重複列）
+        let moved = day != today + 1 ? [] : todayItems(b, today)
+            .filter { $0.snoozed && !$0.skipped && !$0.chore.isOn(day) }
+            .map { Item($0.chore, $0.occurrence, b.entries[$0.id], b.members, day) }
+        let planned = b.choreList.filter { $0.isOn(day) }.compactMap { c -> Item? in
+            let e = b.entries[c.entryID(day)]
+            if let e, e.done || e.early || e.skipped { return nil }
+            return Item(c, day, e, b.members, day)
+        }
+        return (planned + moved).stableSorted { $0.chore.createdAt < $1.chore.createdAt }
+    }
+
+    // MARK: 紀錄
+
+    /// 完成的紀錄，日期從 from（含）到 until（不含）
+    private static func done(_ b: Board, _ from: Day, _ until: Day?) -> [Entry] {
+        b.entryList.filter { $0.done && $0.date >= from && (until == nil || $0.date < until!) }
+    }
+
+    /// 每位家人做了幾件；一起做的每人各算一件
+    static func memberCounts(_ b: Board, from: Day, until: Day? = nil) -> [String: Int] {
+        done(b, from, until).flatMap(\.doneBys).reduce(into: [:]) { $0[$1, default: 0] += 1 }
+    }
+
+    /// 某位家人每項家事各做了幾次，多的在前
+    static func choreCounts(_ b: Board, member: String, from: Day, until: Day? = nil) -> [(choreId: String, count: Int)] {
+        var order: [String] = [], n: [String: Int] = [:]
+        for e in done(b, from, until) where e.doneBys.contains(member) {
+            if n[e.choreId] == nil { order.append(e.choreId) }
+            n[e.choreId, default: 0] += 1
+        }
+        return order.map { (choreId: $0, count: n[$0]!) }.stableSorted { $0.count > $1.count }
+    }
+
+    /// 某項家事：上次完成的紀錄、這週和這個月各做了幾次（一起做算一次）
+    static func choreStats(_ b: Board, _ choreId: String, _ today: Day) -> ChoreStats {
+        let list = b.entryList.filter { $0.done && $0.choreId == choreId }
+            .stableSorted { $0.date != $1.date ? $0.date > $1.date : ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }
+        return ChoreStats(last: list.first, week: list.filter { $0.date >= today.weekStart }.count,
+                          month: list.filter { $0.date >= today.monthStart }.count)
+    }
+
+    /// 某項家事在某個月裡哪幾天做過、各是誰做的
+    static func doneDays(_ b: Board, _ choreId: String, month: Day) -> [Day: [String]] {
+        var out: [Day: [String]] = [:]
+        for e in done(b, month, month.addingMonths(1)) where e.choreId == choreId {
+            var ids = out[e.date] ?? []
+            for id in e.doneBys where !ids.contains(id) { ids.append(id) }
+            out[e.date] = ids
+        }
+        return out
+    }
+
+    /// 按頻率分區：每天、每週、每月、每 2 個月…每一年、只有一次
+    static func byFrequency(_ chores: [Chore]) -> [(title: String, chores: [Chore])] {
+        func rank(_ c: Chore) -> Int {
+            switch c.rule { case .daily: 0; case .weekly: 1; case .monthly: 1 + c.every; case .once: 99 }
+        }
+        return Dictionary(grouping: chores, by: rank).sorted { $0.key < $1.key }.map { k, list in
+            (title: k == 0 ? "每天" : k == 1 ? "每週" : k == 99 ? "只有一次" : everyText(k - 1), chores: list)
+        }
+    }
+
+    static func everyText(_ n: Int) -> String { n == 1 ? "每月" : n == 6 ? "每半年" : n == 12 ? "每一年" : "每 \(n) 個月" }
+
+    // MARK: 家庭代碼
+
+    private static let alphabet = Array("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
+    /// 12 碼，用系統的安全亂數產生，也拿來當資料的 id
+    static func newCode() -> String { String((0..<12).map { _ in alphabet.randomElement()! }) }
+
+    /// 接受代碼或整條邀請連結
+    static func cleanCode(_ text: String) -> String {
+        let code = text.components(separatedBy: "#join=")
+        return String((code.count > 1 ? code[1] : text).uppercased().unicodeScalars
+            .filter { ("A"..."Z").contains($0) || ("0"..."9").contains($0) }.map(Character.init))
+    }
+
+    static func showCode(_ code: String) -> String {
+        stride(from: 0, to: code.count, by: 4).map { String(code.dropFirst($0).prefix(4)) }.joined(separator: "-")
+    }
+}
