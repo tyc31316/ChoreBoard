@@ -248,7 +248,11 @@ final class ScreensUITests: XCTestCase {
 
     func testRecords() {
         launch("-demo")
-        app.tabBars.buttons["紀錄"].tap(); see("比件數"); shot("30-紀錄")
+        app.tabBars.buttons["紀錄"].tap(); see("每天完成度"); shot("30-紀錄")
+        app.segmentedControls.buttons.element(boundBy: 2).tap()
+        see("件裡做完"); shot("30b-上個月完成度")
+        app.segmentedControls.buttons["這週"].tap(); shot("30c-這週完成度")
+        app.segmentedControls.buttons["這個月"].tap()
         app.swipeUp(); see("比時間"); shot("31-比時間"); app.swipeDown()
         app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("32-上個月")
         row("爸爸").tap(); see("爸爸的成績"); shot("33-個人成績")

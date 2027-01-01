@@ -33,7 +33,8 @@ extension Chore {
         }
     }
 
-    private var startOf: Day? {
+    /// 從哪天起算；之前的日子不算漏做
+    var startOf: Day? {
         since ?? (createdAt > 0 ? Day(Date(timeIntervalSince1970: createdAt / 1000)) : nil)
     }
 
@@ -293,6 +294,58 @@ enum Logic {
             guard let m = b.chores[e.choreId]?.minutes else { out.untimed += 1; return }
             for id in e.doneBys { out.minutes[id, default: 0] += m }
         }
+    }
+
+    struct DayRate: Identifiable, Equatable {
+        var day: Day
+        var done: Int
+        var total: Int
+        var id: Day { day }
+    }
+
+    /// 沒有全部做完就不會顯示 100
+    static func percent(_ done: Int, _ total: Int) -> Int { total == 0 ? 0 : done * 100 / total }
+
+    /// 全家每天該做幾件、做完幾件，只列有排家事的日子，到今天為止。
+    /// 沒做的事沒有存下來，所以用現在的排程往回推：
+    /// - 做完的算在做完的那天，提前、延後或晚做都一樣；同一天做好幾次只算一件
+    /// - 沒做的算在排定的那天，延後過就算在延到的那天；跳過的不算
+    /// - 新增或改時間之前、已刪除的家事，只知道做完的，漏掉的不會算進去
+    static func completion(_ b: Board, from: Day, until: Day, today: Day) -> [DayRate] {
+        var finished: [Day: Set<String>] = [:], missed: [Day: Set<String>] = [:]
+        for e in b.entries.values where e.done && e.date >= from && e.date < min(until, today) { finished[e.date, default: []].insert(e.choreId) }
+        func miss(_ c: Chore, _ slot: Slot) {
+            let e = b.entries[slot.id]
+            if let e, e.done || e.skipped { return }
+            let day = e?.snoozed.map { max(slot.day, $0 + 1) } ?? slot.day
+            // 延到的那天本來就有排的話，那天自己會算
+            if day != slot.day, c.isOn(day) { return }
+            if day >= from, day < min(until, today) { missed[day, default: []].insert(c.id) }
+        }
+        for c in b.chores.values {
+            switch c.rule {
+            case .interval:
+                // 只有還沒做的這一次知道到期日
+                if let slot = b.current(c, today) { miss(c, slot) }
+            case .once:
+                if let day = c.date { miss(c, Slot(day: day, id: c.id)) }
+            case .daily, .weekly, .monthly:
+                // 往前多看一天，才找得到前一天延後過來的
+                let first = max(c.startOf ?? from, from - 1)
+                for n in first.number..<max(first.number, min(until, today).number) where c.isOn(Day(number: n)) {
+                    miss(c, Slot(day: Day(number: n), id: c.entryID(Day(number: n))))
+                }
+            }
+        }
+        var out = Set(finished.keys).union(missed.keys).map { day in
+            let done = finished[day] ?? []
+            return DayRate(day: day, done: done.count, total: done.union(missed[day] ?? []).count)
+        }
+        if today >= from, today < until {
+            let items = todayItems(b, today).filter { !$0.off && !$0.again }
+            if !items.isEmpty { out.append(DayRate(day: today, done: items.filter(\.done).count, total: items.count)) }
+        }
+        return out.sorted { $0.day < $1.day }
     }
 
     /// 某位家人每項家事各做了幾次，多的在前

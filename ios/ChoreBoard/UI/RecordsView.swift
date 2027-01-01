@@ -31,6 +31,7 @@ struct RecordsView: View {
         let r = period.range(model.today), time = Logic.memberMinutes(board, from: r.from, until: r.until)
         NavigationStack {
             List {
+                CompletionChart(period: period, board: board, today: model.today)
                 race("比件數", Logic.memberCounts(board, from: r.from, until: r.until), note: "完成一件得一分，一起做的每人各得一分。點家人看詳細成績。") { "\($0) 件" }
                 race("比時間", time.minutes, note: "用每件家事的「大概多久」加總，一起做的每人都算全部的時間。"
                      + (time.untimed > 0 ? "有 \(time.untimed) 次的家事沒填時間，沒有算進去。" : ""), unit: Wording.duration)

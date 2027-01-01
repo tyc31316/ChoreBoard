@@ -346,4 +346,46 @@ import XCTest
         XCTAssertEqual(r.untimed, 1)
         XCTAssertEqual([0, 45, 60, 80].map(Wording.duration), ["0 分", "45 分", "1 小時", "1 小時 20 分"])
     }
+
+    func testCompletion() {
+        func chore(_ id: String, _ rule: Repeat, _ edit: (inout Chore) -> Void = { _ in }) -> Chore {
+            var c = Chore(id: id, title: id, rule: rule)
+            c.since = today - 5
+            edit(&c)
+            return c
+        }
+        func rates(_ chores: [Chore], _ edit: (inout Board) -> Void = { _ in }) -> [String] {
+            var b = Board()
+            for c in chores { b.chores[c.id] = c }
+            edit(&b)
+            return Logic.completion(b, from: today - 3, until: today + 7, today: today).map { "\(today - $0.day):\($0.done)/\($0.total)" }
+        }
+        func entry(_ c: Chore, _ id: String, _ ago: Int, done: Bool = true) -> Entry {
+            var e = Entry(c, id: id, date: today - ago); e.done = done
+            return e
+        }
+        let daily = chore("d", .daily)
+        // 做完、再做一次只算一件、跳過、漏掉
+        XCTAssertEqual(rates([daily]) { b in
+            b.entries["a"] = entry(daily, daily.entryID(today - 3), 3)
+            b.entries["a2"] = entry(daily, "d_\((self.today - 3).key)_x", 3)
+            var skip = entry(daily, daily.entryID(self.today - 2), 2, done: false); skip.skipped = true
+            b.entries[skip.id] = skip
+            b.entries = Dictionary(uniqueKeysWithValues: b.entries.values.map { ($0.id, $0) })
+        }, ["3:1/1", "1:0/1", "0:0/1"])
+        // 新增之前的日子不算
+        XCTAssertEqual(rates([chore("n", .daily) { $0.since = self.today - 1 }]), ["1:0/1", "0:0/1"])
+        // 晚做的算在做完的那天
+        let once = chore("o", .once) { $0.date = self.today - 3 }
+        XCTAssertEqual(rates([once]) { $0.entries["o"] = entry(once, "o", 1) }, ["1:1/1"])
+        // 延後了還是沒做，算在延到的那天；今天的清單也還有它
+        XCTAssertEqual(rates([once]) { b in
+            var e = entry(once, "o", 3, done: false); e.snoozed = self.today - 3
+            b.entries["o"] = e
+        }, ["2:0/1", "0:0/1"])
+        // 每幾天的家事，到期沒做
+        let interval = chore("i", .interval) { $0.every = 2; $0.start = self.today - 2 }
+        XCTAssertEqual(rates([interval]), ["2:0/1", "0:0/1"])
+        XCTAssertEqual(Logic.percent(199, 200), 99)
+    }
 }
