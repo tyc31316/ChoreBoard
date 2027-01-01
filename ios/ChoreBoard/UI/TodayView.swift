@@ -350,7 +350,7 @@ private struct DoersSheet: View {
                 Section {
                     if canRepeat { Button("再做一次", systemImage: "plus.circle") { onRepeat?() } }
                     if canUndo { Button("復原成還沒做", systemImage: "arrow.uturn.backward") { dismiss(); model.undo(item.id) } }
-                    if canDelete { Button("刪掉這一次", systemImage: "trash", role: .destructive) { dismiss(); model.removeTime(item.id) } }
+                    if canDelete { Button("刪掉這一次", systemImage: "trash", role: .destructive) { dismiss(); model.removeTime(item.id) }.tint(.red) }
                 }
             }
             Section { PeoplePicker(members: board.memberList, selection: $selection) } header: { Text("是誰做的") } footer: {
