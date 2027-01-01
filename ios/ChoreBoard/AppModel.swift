@@ -158,11 +158,6 @@ import Observation
         setEntry(id, people.isEmpty ? "開放認領" : "指派好了") { e, _ in e.assignees = people }
     }
 
-    func pullIn(_ id: String) {
-        guard let me else { return }
-        setEntry(id, "排進今天") { e, _ in e.early = true; e.assignees = [me] }
-    }
-
     /// 一次認領好幾件；之後才到期的就排進今天
     func take(_ ids: [String]) async {
         refreshDay()

@@ -66,11 +66,11 @@ import XCTest
         XCTAssertEqual(model.item(id)?.skipped, true)
     }
 
-    func testPullInEarly() {
+    func testPullInEarly() async {
         let c = add(.weekly) { $0.days = [(self.today + 2).weekday]; $0.assignees = ["dad"] }
         let id = c.entryID(today + 2)
         XCTAssertEqual(Logic.upcoming(model.board!, today).map(\.id), [id])
-        model.pullIn(id)
+        await model.take([id])
         XCTAssertEqual(Logic.todayItems(model.board!, today).map(\.id), [id])
         XCTAssertEqual(entry(id)?.assignees, [me])
         model.cancelEarly(id)
