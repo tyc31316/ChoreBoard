@@ -107,7 +107,11 @@ final class ScreensUITests: XCTestCase {
         launch("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
         see("還沒人做"); shot("52-大字今天")
         app.tabBars.buttons["紀錄"].tap(); shot("53-大字紀錄")
-        app.swipeUp(); shot("55-大字很久沒做")
+        app.swipeUp(); shot("53b-大字比時間"); app.swipeUp(); shot("55-大字很久沒做")
+        app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("53c-大字上個月")
+        app.swipeUp(); shot("53d-大字上個月比時間"); row("爸爸").tap(); see("爸爸的成績"); app.swipeUp(); shot("53e-大字個人成績")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("59b-大字設定")
         app.tabBars.buttons["家事"].tap(); see("廚房"); shot("56-大字家事")
         app.tabBars.buttons["今天"].tap(); tap("挑幾件來做"); see("你有多少時間"); shot("57-大字挑家事"); checkPickBottom("58-大字挑家事滑到底")
     }
@@ -191,16 +195,29 @@ final class ScreensUITests: XCTestCase {
         app.swipeUp(); see("比時間"); shot("31-比時間"); app.swipeDown()
         app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("32-上個月")
         row("爸爸").tap(); see("爸爸的成績"); shot("33-個人成績")
+        // 逐件清單拿掉後，從單一家事的每日紀錄改是誰做的
+        app.tabBars.buttons["家事"].tap()
+        for _ in 0..<4 where !row("澆花").isHittable { app.swipeUp() }
+        row("澆花").tap(); see("多久做一次")
+        let day = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "星期", "小歐")).firstMatch
+        for _ in 0..<4 where !day.isHittable { app.swipeUp() }
+        shot("34-單一家事的每日紀錄"); day.tap(); see("復原成還沒做"); shot("35-改是誰做的")
+        tap("爸爸"); tap("確定")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "星期", "小歐", "爸爸")).firstMatch.waitForExistence(timeout: 8)); shot("36-改完是誰做的")
     }
 
     func testSettings() {
         launch("-demo")
-        // 「＋」只在家事分頁
+        // 標題在每個分頁的同一個高度，「＋」只在家事分頁
+        var tops: [CGFloat] = []
         for t in ["今天", "家事", "紀錄", "設定"] {
             app.tabBars.buttons[t].tap()
+            let title = app.staticTexts[t == "今天" ? "今天還剩 4 件" : t].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 8)); tops.append(title.frame.midY)
             XCTAssertEqual(app.buttons["加入家事"].isHittable, t == "家事", t)
         }
-        app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("40-設定")
+        XCTAssertLessThan(tops.max()! - tops.min()!, 1, "\(tops)")
+        see("家庭代碼"); shot("40-設定")
         text("爸爸").tap(); see("上傳大頭貼"); shot("44-編輯家人")
     }
 }

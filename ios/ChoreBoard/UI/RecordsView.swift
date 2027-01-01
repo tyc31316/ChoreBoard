@@ -70,11 +70,9 @@ struct RecordsView: View {
                     HStack(spacing: 12) {
                         AvatarSlot(members: [m])
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack {
+                            ScoreLine(score: unit(score)) {
                                 Text(m.name)
                                 if top > 0, score == top { Image(systemName: "crown.fill").foregroundStyle(.yellow).accessibilityLabel("第一名") }
-                                Spacer()
-                                Text(unit(score)).monospacedDigit().foregroundStyle(.secondary)
                             }
                             Meter(value: score, of: top, color: Palette.color(m.color))
                         }
@@ -123,6 +121,20 @@ struct RecordsView: View {
     }
 }
 
+/// 左邊名稱、右邊分數。字太大、一行放不下時，分數移到下一行
+private struct ScoreLine<Label: View>: View {
+    var score: String
+    @ViewBuilder var label: Label
+
+    var body: some View {
+        let value = Text(score).monospacedDigit().foregroundStyle(.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack { label; Spacer(); value }.lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) { HStack { label }; value }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// 一位家人的成績
 private struct MemberScoreView: View {
     typealias Period = RecordsView.Period
@@ -157,10 +169,8 @@ private struct MemberScoreView: View {
                 if mine.isEmpty { Text("還沒有完成的家事").foregroundStyle(.secondary) }
                 ForEach(mine, id: \.choreId) { c in
                     VStack(spacing: 6) {
-                        HStack {
+                        ScoreLine(score: "\(c.count) 次" + (board.chores[c.choreId]?.minutes.map { "・" + Wording.duration($0 * c.count) } ?? "")) {
                             Text(board.chores[c.choreId]?.title ?? Logic.deletedTitle)
-                            Spacer()
-                            Text("\(c.count) 次" + (board.chores[c.choreId]?.minutes.map { "・" + Wording.duration($0 * c.count) } ?? "")).monospacedDigit().foregroundStyle(.secondary)
                         }
                         Meter(value: c.count, of: mine[0].count, color: Palette.color(person.color))
                     }
