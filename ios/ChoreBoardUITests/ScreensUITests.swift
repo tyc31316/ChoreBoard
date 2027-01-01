@@ -13,7 +13,7 @@ final class ScreensUITests: XCTestCase {
 
     private func shot(_ name: String) {
         Thread.sleep(forTimeInterval: 0.8)
-        let a = XCTAttachment(screenshot: app.screenshot())
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         a.name = name
         a.lifetime = .keepAlways
         add(a)
@@ -66,6 +66,43 @@ final class ScreensUITests: XCTestCase {
         launch("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
         see("還沒人做"); shot("52-大字今天")
         app.tabBars.buttons["紀錄"].tap(); shot("53-大字紀錄")
+    }
+
+    func testWidgetViews() {
+        launch("-group", "-widgets")
+        see("今天還剩 4 件"); shot("70-widget")
+        app.buttons["完成：洗衣服"].firstMatch.tap(); see("今天還剩 3 件")
+        app.buttons["我來做：洗碗"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["完成：洗碗"].firstMatch.waitForExistence(timeout: 8)); shot("71-widget 按過之後")
+        launch("-group", "-widgets", "-dark"); see("今天還剩 4 件"); shot("72-widget 深色")
+    }
+
+    /// 真的把 widget 加到主畫面，確認擴充功能能載入、讀得到資料、按鈕有作用
+    func testWidgetOnHomeScreen() {
+        launch("-group"); see("今天還剩 4 件")
+        XCUIDevice.shared.press(.home)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)).press(forDuration: 2)
+        func tapHome(_ label: String, _ line: UInt = #line) {
+            let b = home.buttons[label].firstMatch
+            guard b.waitForExistence(timeout: 10) else { shot("79-主畫面卡住"); return XCTFail("主畫面沒有「\(label)」", line: line) }
+            b.tap()
+        }
+        tapHome("Edit"); tapHome("Add Widget")
+        let search = home.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("歐拉")
+        shot("73-搜尋 widget")
+        let found = home.cells.matching(NSPredicate(format: "label CONTAINS %@", "歐拉做家事")).firstMatch
+        XCTAssertTrue(found.waitForExistence(timeout: 10)); found.tap()
+        Thread.sleep(forTimeInterval: 2); shot("74-挑選 widget")
+        home.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Add Widget")).firstMatch.tap()
+        Thread.sleep(forTimeInterval: 2); XCUIDevice.shared.press(.home)
+        let done = home.buttons["完成：洗衣服"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 20)); shot("75-主畫面上的 widget")
+        done.tap()
+        XCTAssertTrue(home.staticTexts["今天還剩 3 件"].waitForExistence(timeout: 20)); shot("76-主畫面按完成之後")
+        // app 也要看到
+        app.activate(); see("今天還剩 3 件")
     }
 
     func testCropper() {

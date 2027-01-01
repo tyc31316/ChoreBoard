@@ -156,6 +156,21 @@ enum Logic {
         }.stableSorted { $0.occurrence < $1.occurrence }
     }
 
+    static func item(_ id: String, _ b: Board, _ today: Day) -> Item? {
+        todayItems(b, today).first { $0.id == id } ?? upcoming(b, today).first { $0.id == id }
+    }
+
+    static func headline(_ items: [Item]) -> String {
+        let active = items.filter { !$0.off }, left = active.filter { !$0.done }.count
+        return items.isEmpty ? "今天沒有排家事" : left > 0 ? "今天還剩 \(left) 件" : active.isEmpty ? "今天先休息" : "今天的家事都做完了"
+    }
+
+    /// widget 放不下全部，所以先列我的，再列還沒人做的，最後才是別人的
+    static func openItems(_ items: [Item], me: String?) -> [Item] {
+        func rank(_ i: Item) -> Int { me.map(i.assignees.contains) == true ? 0 : i.assignees.isEmpty ? 1 : 2 }
+        return items.filter { !$0.done && !$0.off }.stableSorted { rank($0) < rank($1) }
+    }
+
     /// 日曆某一天的家事。過去只列完成的（家事可能事後才新增或改過，不能回推當天沒做什麼）；未來列預定的
     static func dayItems(_ b: Board, _ day: Day, _ today: Day) -> [Item] {
         if day < today {
@@ -244,5 +259,14 @@ enum Logic {
 
     static func showCode(_ code: String) -> String {
         stride(from: 0, to: code.count, by: 4).map { String(code.dropFirst($0).prefix(4)) }.joined(separator: "-")
+    }
+}
+
+extension Logic {
+    /// 家事已經做完，或已經是別人的，就不能認領
+    static func canClaim(_ chore: Chore, _ entry: Entry?, by member: String, exists: (String) -> Bool) -> Bool {
+        if entry?.done == true { return false }
+        let current = currentAssignees(chore, entry)
+        return current.contains(member) || !current.contains(where: exists)
     }
 }

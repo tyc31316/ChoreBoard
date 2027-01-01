@@ -18,11 +18,14 @@ import Observation
 
     let store: Store
     private let defaults: UserDefaults
+    /// 有變動時通知 widget；離開家庭時是 nil
+    @ObservationIgnored private let publish: (Board?) -> Void
     @ObservationIgnored private var unsubscribe: (() -> Void)?
     @ObservationIgnored private let network = NWPathMonitor()
     private var isOnline = true
 
-    init(store: Store, defaults: UserDefaults = .standard) {
+    init(store: Store, defaults: UserDefaults = .standard, publish: @escaping (Board?) -> Void = { _ in }) {
+        self.publish = publish
         self.store = store
         self.defaults = defaults
         code = defaults.string(forKey: key("code"))
@@ -64,6 +67,12 @@ import Observation
         if phase == .ready, let code { subscribe(code) }
     }
 
+    /// 回到 app 時呼叫。試用模式的資料可能剛被 widget 改過，要重新讀檔；共用模式會自己同步
+    func becameActive() {
+        refreshDay()
+        if phase == .ready, !store.isShared, let code { subscribe(code) }
+    }
+
     // MARK: 家庭
 
     private func enter(_ newCode: String) {
@@ -75,7 +84,7 @@ import Observation
 
     private func subscribe(_ code: String) {
         unsubscribe?()
-        unsubscribe = store.subscribe(code, onChange: { [weak self] in self?.board = $0 }, onError: { [weak self] in self?.fail($0) })
+        unsubscribe = store.subscribe(code, onChange: { [weak self] in self?.board = $0; self?.publish($0) }, onError: { [weak self] in self?.fail($0) })
     }
 
     func createFamily(_ name: String) async {
@@ -102,16 +111,16 @@ import Observation
         unsubscribe = nil
         code = nil; me = nil; board = nil
         persist()
+        publish(nil)
     }
 
-    func become(_ id: String) { me = id; persist() }
+    func become(_ id: String) { me = id; persist(); publish(board) }
 
     // MARK: 家事的動作
     // 一律以 id（哪件家事的哪一次）重新查一次；畫面過期、已經不在今天清單時就不動作
 
     func item(_ id: String) -> Item? {
-        guard let board else { return nil }
-        return Logic.todayItems(board, today).first { $0.id == id } ?? Logic.upcoming(board, today).first { $0.id == id }
+        board.flatMap { Logic.item(id, $0, today) }
     }
 
     private func setEntry(_ id: String, _ message: String, _ edit: (inout Entry, Item) -> Void) {
@@ -136,10 +145,7 @@ import Observation
     func finish(_ id: String) {
         guard let me else { return }
         setEntry(id, "完成了") { e, i in
-            e.assignees = i.assignees.isEmpty ? [me] : i.assignees
-            e.doneBys = e.assignees
-            e.done = true
-            e.doneAt = Date().timeIntervalSince1970 * 1000
+            e.finish(by: i.assignees.isEmpty ? [me] : i.assignees)
         }
     }
 

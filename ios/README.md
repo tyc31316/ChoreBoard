@@ -29,6 +29,11 @@
 - `Data/`：試用模式與 Firebase 的存取
 - `AppModel.swift`：所有會改資料的動作
 - `UI/`：畫面
+- `Widget/`：widget 的畫面、按鈕，以及和 app 共用資料的方式
+- `../ChoreBoardWidgets/`：widget 擴充功能本身
+
+widget 是另一個程式，透過 App Group（`group.com.tyc31316.choreboard`）和 app 共用家庭代碼與最近一次的資料。
+為了省記憶體，它用 REST API 連 Firestore，不載入整套 Firebase。系統大約每 30 分鐘讓它更新一次；在 app 裡或 widget 上操作時會馬上更新。
 
 資料欄位和網頁版共用，改名或刪除欄位會讓還在用網頁版的家人看不到資料。
 

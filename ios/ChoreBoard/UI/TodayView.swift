@@ -25,7 +25,7 @@ struct TodayView: View {
             Group {
                 if board.chores.isEmpty { empty } else { list(items) }
             }
-            .navigationTitle(headline(items))
+            .navigationTitle(Logic.headline(items))
             .toolbar {
                 if let me = model.myself {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -46,11 +46,6 @@ struct TodayView: View {
             case .me(let m): MemberEditor(board: board, member: m)
             }
         }
-    }
-
-    private func headline(_ items: [Item]) -> String {
-        let active = items.filter { !$0.off }, left = active.filter { !$0.done }.count
-        return items.isEmpty ? "今天沒有排家事" : left > 0 ? "今天還剩 \(left) 件" : active.isEmpty ? "今天先休息" : "今天的家事都做完了"
     }
 
     private var empty: some View {
@@ -157,21 +152,6 @@ struct TodayView: View {
             Button("延到明天", systemImage: "moon") { model.snooze(i.id) }.tint(.indigo)
         }
         Button(i.chore.rule == .once ? "跳過，不做了" : "跳過這次", systemImage: "forward.end") { model.skip(i.id) }.tint(.gray)
-    }
-}
-
-/// 今天的進度，一件一格：綠色做完了，金色有人認領，灰色還沒人做
-private struct ProgressBar: View {
-    var items: [Item]
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(items) { i in
-                Capsule().fill(i.done ? Color.green : i.assignees.isEmpty ? Color(.systemGray4) : Color.yellow).frame(height: 8)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(items.count) 件裡做完了 \(items.filter(\.done).count) 件")
     }
 }
 

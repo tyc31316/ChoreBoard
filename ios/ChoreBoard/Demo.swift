@@ -1,11 +1,21 @@
 #if DEBUG
-import Foundation
+import SwiftUI
 
 /// 給畫面測試用的示範資料，不會編進正式版
 enum Demo {
     @MainActor static func modelForUITests() -> AppModel? {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-uitest") else { return nil }
+        // widget 是另一個程式，要放在共用空間它才讀得到
+        if arguments.contains("-group") {
+            let space = SharedSpace.current
+            space.cloudConfig = nil
+            try! FileManager.default.createDirectory(at: space.families, withIntermediateDirectories: true)
+            try! JSONSerialization.data(withJSONObject: data(today: .today)).write(to: space.families.appending(path: "DEMODEMODEMO.json"))
+            space.defaults.set("DEMODEMODEMO", forKey: "session.local.code")
+            space.defaults.set("m1", forKey: "session.local.me")
+            return AppModel(store: LocalStore(folder: space.families), defaults: space.defaults) { WidgetPublisher.publish($0) }
+        }
         let folder = URL.temporaryDirectory.appending(path: "uitest-\(UUID().uuidString)")
         let defaults = UserDefaults(suiteName: "uitest")!
         defaults.removePersistentDomain(forName: "uitest")
@@ -63,6 +73,35 @@ enum Demo {
             "chores": Dictionary(uniqueKeysWithValues: chores.map { ($0.id, $0.fields) }),
             "entries": Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.fields) }),
         ]
+    }
+}
+
+/// 在 app 裡照實際大小排出每一種 widget，按鈕也能真的按
+struct WidgetGallery: View {
+    @State private var entry = ChoreEntry(date: .now)
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                TodayWidgetView(entry: entry, large: false).padding(16).frame(width: 364, height: 170).background(.background, in: .rect(cornerRadius: 24))
+                TodayWidgetView(entry: entry, large: true).padding(16).frame(width: 364, height: 382).background(.background, in: .rect(cornerRadius: 24))
+                HStack(spacing: 16) {
+                    LockWidgetView(entry: entry, shape: .circular).frame(width: 76, height: 76)
+                    LockWidgetView(entry: entry, shape: .rectangular).frame(width: 172, height: 76)
+                }
+                LockWidgetView(entry: entry, shape: .inline)
+                TodayWidgetView(entry: ChoreEntry(date: .now), large: false).padding(16).frame(width: 364, height: 170).background(.background, in: .rect(cornerRadius: 24))
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(.systemGray5))
+        .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : nil)
+        .task {
+            while !Task.isCancelled {
+                entry = await WidgetData.load()
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
     }
 }
 #endif

@@ -11,6 +11,8 @@ import SwiftUI
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("-crop") {
                     PhotoCropper(image: Crop.prepare(UIImage(resource: .logo))) { _ in }
+                } else if ProcessInfo.processInfo.arguments.contains("-widgets") {
+                    WidgetGallery()
                 } else {
                     RootView().environment(model)
                         .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : nil)
@@ -29,11 +31,12 @@ extension AppModel {
         #if DEBUG
         if let demo = Demo.modelForUITests() { return demo }
         #endif
-        if NSClassFromString("XCTestCase") == nil,
-           let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
-           let options = FirebaseOptions(contentsOfFile: path) {
-            return AppModel(store: FirebaseStore(options: options))
-        }
-        return AppModel(store: LocalStore())
+        if NSClassFromString("XCTestCase") != nil { return AppModel(store: LocalStore()) }
+        let space = SharedSpace.current
+        let options = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist").flatMap(FirebaseOptions.init(contentsOfFile:))
+        space.cloudConfig = options.flatMap(CloudConfig.init)
+        space.adoptSession(from: .standard)
+        let store: Store = options.map { FirebaseStore(options: $0) } ?? LocalStore(folder: space.families)
+        return AppModel(store: store, defaults: space.defaults) { WidgetPublisher.publish($0) }
     }
 }

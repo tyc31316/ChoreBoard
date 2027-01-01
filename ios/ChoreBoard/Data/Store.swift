@@ -27,12 +27,3 @@ struct Change {
     /// 認領。兩個人同時按時，只有先到的人成功
     func claim(_ chore: Chore, entryID: String, by member: String, on day: Day, in code: String) async throws -> Bool
 }
-
-extension Logic {
-    /// 家事已經做完，或已經是別人的，就不能認領
-    static func canClaim(_ chore: Chore, _ entry: Entry?, by member: String, exists: (String) -> Bool) -> Bool {
-        if entry?.done == true { return false }
-        let current = currentAssignees(chore, entry)
-        return current.contains(member) || !current.contains(where: exists)
-    }
-}

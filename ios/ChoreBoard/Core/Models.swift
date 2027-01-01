@@ -112,6 +112,13 @@ struct Entry: Identifiable, Equatable {
         snoozed = Day(f.string("snoozed")); skipped = f.bool("skipped"); once = f.bool("once")
     }
 
+    mutating func finish(by people: [String]) {
+        assignees = people
+        doneBys = people
+        done = true
+        doneAt = Date().timeIntervalSince1970 * 1000
+    }
+
     /// assignee／doneBy 只放第一位，給還沒更新的網頁版看
     var fields: Fields {
         [
@@ -138,4 +145,20 @@ struct Board: Equatable {
 
     func known(_ ids: [String]) -> [Member] { ids.compactMap { members[$0] } }
     func names(_ ids: [String]) -> String { known(ids).map(\.name).joined(separator: "、") }
+}
+
+extension Board {
+    /// 存成檔案時的格式
+    init(_ data: Fields) {
+        func rows<T>(_ key: String, _ make: (String, Fields) -> T?) -> [String: T] {
+            (data[key] as? [String: Fields] ?? [:]).reduce(into: [:]) { $0[$1.key] = make($1.key, $1.value) }
+        }
+        self.init(familyName: (data["family"] as? Fields)?["name"] as? String ?? "我們家",
+                  members: rows("members", Member.init), chores: rows("chores", Chore.init), entries: rows("entries", Entry.init))
+    }
+
+    var fields: Fields {
+        ["family": ["name": familyName], "members": members.mapValues(\.fields),
+         "chores": chores.mapValues(\.fields), "entries": entries.mapValues(\.fields)]
+    }
 }

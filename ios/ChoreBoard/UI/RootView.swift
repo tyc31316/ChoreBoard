@@ -31,7 +31,7 @@ struct RootView: View {
         .overlay(alignment: .bottom) { ToastView(toast: model.toast) }
         .environment(\.locale, Locale(identifier: "zh_Hant_TW"))
         .task { if model.phase == .starting { await model.start() } }
-        .onChange(of: scenePhase) { if scenePhase == .active { model.refreshDay() } }
+        .onChange(of: scenePhase) { if scenePhase == .active { model.becameActive() } }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in model.refreshDay() }
     }
 }
