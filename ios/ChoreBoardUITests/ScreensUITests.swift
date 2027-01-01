@@ -89,7 +89,7 @@ final class ScreensUITests: XCTestCase {
         launch("-demo")
         app.tabBars.buttons["紀錄"].tap(); see("家事競賽"); shot("30-紀錄")
         app.swipeUp(); shot("31-成績"); app.swipeUp(); shot("32-每項家事")
-        for _ in 0..<4 where !text("清冷氣濾網").isHittable { app.swipeUp() }
+        for _ in 0..<4 where !(text("清冷氣濾網").exists && text("清冷氣濾網").isHittable) { app.swipeUp() }
         text("倒垃圾").exists ? text("倒垃圾").tap() : text("清冷氣濾網").tap()
         see("這週次數"); shot("33-單一家事"); app.swipeUp(); shot("34-單一家事清單")
     }
@@ -98,8 +98,10 @@ final class ScreensUITests: XCTestCase {
         launch("-demo")
         app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("40-設定")
         text("家事設定").tap(); see("固定由"); shot("41-家事設定")
+        // 清單只會建立看得到的列，要先捲到那裡
+        for _ in 0..<4 where !(text("清冷氣濾網").exists && text("清冷氣濾網").isHittable) { app.swipeUp() }
         text("清冷氣濾網").tap(); see("下一次是哪個月"); shot("42-編輯家事"); tap("取消")
-        tap("新增家事"); app.segmentedControls.buttons["每週"].tap(); shot("43-每週"); tap("取消")
+        app.swipeDown(); app.swipeDown(); tap("新增家事"); app.segmentedControls.buttons["每週"].tap(); shot("43-每週"); tap("取消")
         app.navigationBars.buttons.firstMatch.tap()
         text("爸爸").tap(); see("上傳大頭貼"); shot("44-編輯家人")
     }
