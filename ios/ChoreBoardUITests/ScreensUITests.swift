@@ -76,7 +76,7 @@ final class ScreensUITests: XCTestCase {
     func testSettings() {
         launch("-demo")
         app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("40-設定")
-        tap("家事設定"); see("固定由"); shot("41-家事設定")
+        text("家事設定").tap(); see("固定由"); shot("41-家事設定")
         text("清冷氣濾網").tap(); see("下一次是哪個月"); shot("42-編輯家事"); tap("取消")
         tap("新增家事"); app.segmentedControls.buttons["每週"].tap(); shot("43-每週"); tap("取消")
         app.navigationBars.buttons.firstMatch.tap()
