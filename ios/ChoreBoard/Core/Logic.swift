@@ -77,6 +77,10 @@ struct Item: Identifiable, Equatable {
     var early = false
     var snoozed = false
     var skipped = false
+    /// 「再做一次」多記的那筆
+    var again = false
+    /// 同一件家事當天的第幾次
+    var nth = 1
     /// 晚了幾天
     var overdue = 0
     /// 今天不用做
@@ -97,13 +101,15 @@ struct Item: Identifiable, Equatable {
     }
 
     /// 過去某天完成的紀錄
-    init(finished entry: Entry, _ chore: Chore?) {
+    init(finished entry: Entry, _ chore: Chore?, nth: Int = 1) {
         self.chore = chore ?? Chore(id: entry.choreId, title: Logic.deletedTitle, rule: .once)
         occurrence = entry.date
         id = entry.id
         done = true
         doneBys = entry.doneBys
         assignees = entry.assignees
+        again = entry.again
+        self.nth = nth
     }
 }
 
@@ -141,6 +147,16 @@ enum Logic {
             if let next = chore.nextOccurrence(today), let e = b.entries[chore.entryID(next)], e.early { add(next, e) }
             return out
         }.stableSorted { $0.overdue != $1.overdue ? $0.overdue > $1.overdue : $0.chore.createdAt < $1.chore.createdAt }
+    }
+
+    /// 今天做完的，包括「再做一次」的。同一件家事排在一起，先做的在前
+    static func doneToday(_ b: Board, _ today: Day) -> [Item] {
+        let extra = done(b, today, today + 1).filter { $0.again && b.chores[$0.choreId] != nil }.map { Item(finished: $0, b.chores[$0.choreId]) }
+        let all = todayItems(b, today).filter(\.done) + extra, nth = nthOfDay(b, today, today + 1)
+        var order: [String: Int] = [:]
+        for i in all where order[i.chore.id] == nil { order[i.chore.id] = order.count }
+        return all.map { i in var i = i; i.nth = nth[i.id] ?? 1; return i }
+            .stableSorted { (order[$0.chore.id]!, $0.nth) < (order[$1.chore.id]!, $1.nth) }
     }
 
     /// 可以提前做的家事：下一次排定日還沒到，而且這一次已經做完或跳過
@@ -196,6 +212,17 @@ enum Logic {
     /// 完成的紀錄，日期從 from（含）到 until（不含）
     private static func done(_ b: Board, _ from: Day, _ until: Day?) -> [Entry] {
         b.entryList.filter { $0.done && $0.date >= from && (until == nil || $0.date < until!) }
+    }
+
+    /// 每筆完成的紀錄是那件家事當天的第幾次
+    private static func nthOfDay(_ b: Board, _ from: Day, _ until: Day?) -> [String: Int] {
+        var n: [String: Int] = [:], out: [String: Int] = [:]
+        for e in done(b, from, until).stableSorted({ ($0.doneAt ?? 0) < ($1.doneAt ?? 0) }) {
+            let key = e.choreId + e.date.key
+            n[key, default: 0] += 1
+            out[e.id] = n[key]
+        }
+        return out
     }
 
     /// 每位家人做了幾件；一起做的每人各算一件
@@ -299,8 +326,9 @@ enum Logic {
 
     /// 某段期間做完的家事，一天一組，新的在前
     static func finishedDays(_ b: Board, from: Day, until: Day?) -> [(day: Day, items: [Item])] {
-        Dictionary(grouping: done(b, from, until), by: \.date).sorted { $0.key > $1.key }.map { day, list in
-            (day: day, items: list.stableSorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }.map { Item(finished: $0, b.chores[$0.choreId]) })
+        let nth = nthOfDay(b, from, until)
+        return Dictionary(grouping: done(b, from, until), by: \.date).sorted { $0.key > $1.key }.map { day, list in
+            (day: day, items: list.stableSorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }.map { Item(finished: $0, b.chores[$0.choreId], nth: nth[$0.id] ?? 1) })
         }
     }
 

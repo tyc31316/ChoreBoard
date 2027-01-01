@@ -150,6 +150,23 @@ import Observation
         }
     }
 
+    /// 今天做完的家事又做了一次，算我做的
+    func canRepeat(_ id: String) -> Bool {
+        guard let e = board?.entries[id] else { return false }
+        return e.done && e.date == today && board?.chores[e.choreId] != nil
+    }
+
+    func doAgain(_ id: String) {
+        refreshDay()
+        guard let me, canRepeat(id), let e = board?.entries[id], let c = board?.chores[e.choreId] else { return }
+        change("「\(c.title)」又完成一次", [.save(Entry(again: c, on: today, by: me))])
+    }
+
+    func removeAgain(_ id: String) {
+        guard let e = board?.entries[id], e.again else { return }
+        change("刪掉這一次了", [.delete(.entries, id)])
+    }
+
     func undo(_ id: String) { setEntry(id, "改回還沒做") { $0.assignees = $1.assignees } }
     func snooze(_ id: String) { setEntry(id, "延到明天") { $0.assignees = $1.assignees; $0.snoozed = today } }
     func skip(_ id: String) { setEntry(id, "跳過了") { $0.assignees = $1.assignees; $0.skipped = true } }

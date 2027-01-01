@@ -124,6 +124,15 @@ struct Entry: Identifiable, Equatable {
         doneAt = Date().timeIntervalSince1970 * 1000
     }
 
+    /// 做完後「再做一次」多記的那筆。id 是「家事_日期_亂數」，不會和排定的那次重複；
+    /// 網頁版的今天清單不會列出它，但競賽和次數照樣會算進去
+    var again: Bool { id.hasPrefix("\(choreId)_\(date.key)_") }
+
+    init(again chore: Chore, on day: Day, by member: String) {
+        self.init(chore, id: "\(chore.id)_\(day.key)_\(Logic.newCode())", date: day)
+        finish(by: [member])
+    }
+
     /// assignee／doneBy 只放第一位，給還沒更新的網頁版看
     var fields: Fields {
         [

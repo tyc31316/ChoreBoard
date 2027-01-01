@@ -43,6 +43,40 @@ import XCTest
         XCTAssertEqual(entry(id)?.assignees, [me])
     }
 
+    func testDoAgain() {
+        let c = add(.daily), id = c.entryID(today)
+        model.doAgain(id)
+        XCTAssertEqual(model.board?.entries.count, 0) // 還沒做完不能再做一次
+        model.finish(id, by: ["dad"])
+        model.doAgain(id)
+        let second = Logic.doneToday(model.board!, today)[1].id
+        model.doAgain(second)
+        let list = Logic.doneToday(model.board!, today)
+        XCTAssertEqual(list.map(\.nth), [1, 2, 3])
+        XCTAssertEqual(list.map(\.again), [false, true, true])
+        XCTAssertEqual(list.map(\.doneBys), [["dad"], [me], [me]])
+        // 競賽和次數都算，今天的清單和進度不變
+        XCTAssertEqual(Logic.memberCounts(model.board!, from: today), ["dad": 1, me: 2])
+        XCTAssertEqual(Logic.choreStats(model.board!, c.id, today).week, 3)
+        XCTAssertEqual(Logic.todayItems(model.board!, today).map(\.id), [id])
+        XCTAssertEqual(Logic.finishedDays(model.board!, from: today, until: nil)[0].items.map(\.nth), [3, 2, 1])
+
+        model.setDoers(second, ["dad"])
+        XCTAssertEqual(entry(second)?.doneBys, ["dad"])
+        XCTAssertEqual(entry(second)?.again, true)
+        model.removeAgain(second)
+        XCTAssertNil(entry(second))
+        XCTAssertEqual(Logic.doneToday(model.board!, today).map(\.nth), [1, 2])
+        model.removeAgain(id) // 排定的那次只能復原，不能刪
+        XCTAssertEqual(entry(id)?.done, true)
+
+        // 一次性家事也可以
+        let once = add(.once) { $0.date = .today }
+        model.finish(once.id)
+        model.doAgain(once.id)
+        XCTAssertEqual(Logic.doneToday(model.board!, today).filter { $0.chore.id == once.id }.map(\.nth), [1, 2])
+    }
+
     func testCannotClaimWhatSomeoneElseHas() async {
         let id = add(.daily).entryID(today)
         model.assign(id, to: ["dad"])

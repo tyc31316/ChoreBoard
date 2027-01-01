@@ -75,6 +75,16 @@ final class ScreensUITests: XCTestCase {
         row("洗碗").tap(); see("今天誰做"); tap("爸爸"); shot("14-指派"); tap("確定"); see("指派好了")
     }
 
+    func testDoAgain() {
+        launch("-demo")
+        see("還沒人做"); row("做完 1 件").tap()
+        for _ in 0..<4 where !row("澆花").isHittable { app.swipeUp() }
+        row("澆花").tap(); see("再做一次"); shot("16-做完的家事"); tap("再做一次")
+        see("「澆花」又完成一次"); see("做完 2 件"); see("第 2 次"); shot("17-再做一次之後")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "第 2 次")).firstMatch.tap(); see("刪掉這一次"); shot("18-第二次")
+        tap("刪掉這一次"); see("做完 1 件")
+    }
+
     func testDarkModeAndLargeText() {
         launch("-demo", "-dark")
         see("還沒人做"); shot("50-深色今天")
