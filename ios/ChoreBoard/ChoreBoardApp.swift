@@ -11,7 +11,10 @@ import SwiftUI
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("-crop") {
                     PhotoCropper(image: Crop.prepare(UIImage(resource: .logo))) { _ in }
-                } else { RootView().environment(model) }
+                } else {
+                    RootView().environment(model)
+                        .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : nil)
+                }
                 #else
                 RootView().environment(model)
                 #endif

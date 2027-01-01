@@ -14,7 +14,7 @@ struct RootView: View {
                 } description: {
                     Text("請檢查網路後再試一次。")
                 } actions: {
-                    Button("重新連線") { Task { await model.start() } }.buttonStyle(.borderedProminent)
+                    Button("重新連線") { Task { await model.start() } }.prominent()
                 }
             case .ready:
                 if model.code == nil { WelcomeView() }

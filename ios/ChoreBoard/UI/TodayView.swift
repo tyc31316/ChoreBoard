@@ -59,7 +59,7 @@ struct TodayView: View {
         } description: {
             Text("先從常見的家事挑幾樣，或自己新增。")
         } actions: {
-            Button("挑選常見家事") { sheet = .presets }.buttonStyle(.borderedProminent)
+            Button("挑選常見家事") { sheet = .presets }.prominent()
             Button("自己新增") { sheet = .newChore }
         }
     }
@@ -117,7 +117,7 @@ struct TodayView: View {
         }
         .swipeActions(edge: .leading) {
             if !i.done, !i.off {
-                if i.assignees.isEmpty, !i.early { Button("我來做", systemImage: "hand.raised") { claim(i) }.tint(.accentColor) }
+                if i.assignees.isEmpty, !i.early { Button("我來做", systemImage: "hand.raised") { claim(i) }.tint(.orange) }
                 else { Button("完成", systemImage: "checkmark") { model.finish(i.id) }.tint(.green) }
             }
         }
@@ -142,9 +142,9 @@ struct TodayView: View {
             }
             .accessibilityLabel("「\(i.chore.title)」的其他動作")
             if i.assignees.isEmpty, !i.early {
-                Button("我來做") { claim(i) }.buttonStyle(.borderedProminent)
+                Button("我來做") { claim(i) }.prominent()
             } else if mine(i) {
-                Button("完成") { model.finish(i.id) }.buttonStyle(.borderedProminent)
+                Button("完成") { model.finish(i.id) }.prominent()
             } else {
                 Button("完成") { model.finish(i.id) }.buttonStyle(.bordered)
             }

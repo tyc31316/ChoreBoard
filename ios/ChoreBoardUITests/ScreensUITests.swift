@@ -60,9 +60,7 @@ final class ScreensUITests: XCTestCase {
     }
 
     func testDarkModeAndLargeText() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        launch("-demo")
+        launch("-demo", "-dark")
         see("還沒人做"); shot("50-深色今天")
         app.tabBars.buttons["紀錄"].tap(); shot("51-深色紀錄")
         launch("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")

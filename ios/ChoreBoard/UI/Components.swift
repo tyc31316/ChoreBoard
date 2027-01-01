@@ -158,3 +158,16 @@ struct SheetForm<Content: View>: View {
         }
     }
 }
+
+extension View {
+    /// 主要按鈕。深色模式的主色是淺金色，上面要用深色字才看得清楚
+    func prominent() -> some View { modifier(Prominent()) }
+}
+
+private struct Prominent: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        content.buttonStyle(.borderedProminent)
+            .foregroundStyle(scheme == .dark ? Color(red: 0.2, green: 0.15, blue: 0.06) : .white)
+    }
+}
