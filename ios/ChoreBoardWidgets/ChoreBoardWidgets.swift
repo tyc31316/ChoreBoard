@@ -5,6 +5,7 @@ import WidgetKit
     var body: some Widget {
         TodayWidget()
         LockScreenWidget()
+        RemainingWidget()
     }
 }
 
@@ -66,10 +67,29 @@ struct LockScreenWidget: Widget {
     private struct LockView: View {
         @Environment(\.widgetFamily) private var family
         var entry: ChoreEntry
-        var body: some View {
-            LockWidgetView(entry: entry, shape: family == .accessoryCircular ? .circular : family == .accessoryInline ? .inline : .rectangular)
-        }
+        var body: some View { LockWidgetView(entry: entry, shape: .init(family)) }
     }
+}
+
+struct RemainingWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "remaining", provider: Provider()) { entry in
+            RemainingView(entry: entry).containerBackground(.clear, for: .widget)
+        }
+        .configurationDisplayName("還剩幾件")
+        .description("今天還有幾件家事沒做。")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
+    }
+
+    private struct RemainingView: View {
+        @Environment(\.widgetFamily) private var family
+        var entry: ChoreEntry
+        var body: some View { RemainingWidgetView(entry: entry, shape: .init(family)) }
+    }
+}
+
+private extension LockWidgetView.Shape {
+    init(_ family: WidgetFamily) { self = family == .accessoryCircular ? .circular : family == .accessoryInline ? .inline : .rectangular }
 }
 
 private extension ChoreEntry {

@@ -116,3 +116,42 @@ struct LockWidgetView: View {
         }
     }
 }
+
+/// 鎖定畫面：只有今天還剩幾件，和首頁上方的數字相同
+struct RemainingWidgetView: View {
+    var entry: ChoreEntry
+    var shape: LockWidgetView.Shape
+
+    var body: some View {
+        let items = entry.items, left = items.filter { !$0.done && !$0.off }.count
+        let text = entry.board == nil ? "打開 app 加入家庭" : Logic.headline(items)
+        switch shape {
+        case .circular:
+            ZStack {
+                AccessoryWidgetBackground()
+                if left > 0 {
+                    VStack(spacing: -2) {
+                        Text("\(left)").font(.title.bold()).minimumScaleFactor(0.6).widgetAccentable()
+                        Text("件未做").font(.caption2)
+                    }
+                } else {
+                    Image(systemName: entry.board == nil ? "house" : "checkmark").font(.title2.bold())
+                }
+            }
+            .accessibilityElement().accessibilityLabel(text)
+        case .rectangular:
+            HStack(spacing: 8) {
+                if left > 0 {
+                    Text("\(left)").font(.largeTitle.bold()).widgetAccentable()
+                    Text("件家事未做").font(.headline)
+                } else {
+                    Text(text).font(.headline).lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement().accessibilityLabel(text)
+        case .inline:
+            Label(left > 0 ? "\(left) 件家事未做" : text, systemImage: "checklist")
+        }
+    }
+}

@@ -96,6 +96,11 @@ struct WidgetGallery: View {
                     LockWidgetView(entry: entry, shape: .rectangular).frame(width: 172, height: 76)
                 }
                 LockWidgetView(entry: entry, shape: .inline)
+                HStack(spacing: 16) {
+                    RemainingWidgetView(entry: entry, shape: .circular).frame(width: 76, height: 76)
+                    RemainingWidgetView(entry: entry, shape: .rectangular).frame(width: 172, height: 76)
+                }
+                RemainingWidgetView(entry: entry, shape: .inline)
                 TodayWidgetView(entry: ChoreEntry(date: .now), large: false).padding(16).frame(width: 364, height: 170).background(.background, in: .rect(cornerRadius: 24))
             }
             .frame(maxWidth: .infinity)
