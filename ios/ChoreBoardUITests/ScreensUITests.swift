@@ -107,9 +107,10 @@ final class ScreensUITests: XCTestCase {
         launch("-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
         see("還沒人做"); shot("52-大字今天")
         app.tabBars.buttons["紀錄"].tap(); shot("53-大字紀錄")
-        app.swipeUp(); shot("53b-大字比時間"); app.swipeUp(); shot("55-大字很久沒做")
-        app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("53c-大字上個月")
-        app.swipeUp(); shot("53d-大字上個月比時間"); row("爸爸").tap(); see("爸爸的成績"); app.swipeUp(); shot("53e-大字個人成績")
+        app.swipeUp(); shot("53b-大字紀錄圖表"); app.swipeUp(); shot("55-大字家人比較")
+        app.segmentedControls.buttons.element(boundBy: 2).tap(); shot("53c-大字上個月"); app.swipeUp(); app.swipeUp()
+        for _ in 0..<3 where !row("爸爸").isHittable { app.swipeUp() }
+        row("爸爸").tap(); see("篩選家人：爸爸"); shot("53e-大字只看爸爸")
         app.navigationBars.buttons.firstMatch.tap()
         app.tabBars.buttons["設定"].tap(); see("家庭代碼"); shot("59b-大字設定")
         app.tabBars.buttons["家事"].tap(); see("廚房"); shot("56-大字家事")
