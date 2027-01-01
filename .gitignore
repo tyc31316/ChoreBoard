@@ -4,3 +4,4 @@ node_modules/
 *.log
 xcuserdata/
 DerivedData/
+/firebase.emulators.json
