@@ -73,7 +73,7 @@ struct ChoresView: View {
     private func row(_ c: Chore) -> some View {
         let next = Logic.nextDay(board, c, model.today).map { "下次 " + dayName($0) }
         let who = board.names(c.assignees)
-        let parts = [Wording.schedule(c, today: model.today), by == .day ? c.area : c.rule == .daily || c.every > 1 || c.rule == .once ? nil : next, who.isEmpty ? nil : who]
+        let parts = [Wording.schedule(c, today: model.today), by == .day ? c.area : c.rule == .daily || (c.rule == .monthly && c.every > 1) || c.rule == .once ? nil : next, who.isEmpty ? nil : who]
         return NavigationLink(value: Link(id: c.id)) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {

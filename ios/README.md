@@ -35,6 +35,8 @@
 widget 是另一個程式，透過 App Group（`group.com.tyc31316.choreboard`）和 app 共用家庭代碼與最近一次的資料。
 為了省記憶體，它用 REST API 連 Firestore，不載入整套 Firebase。系統大約每 30 分鐘讓它更新一次；在 app 裡或 widget 上操作時會馬上更新。
 
+「每幾天」（`repeat` 是 `interval`）只有 app 有。網頁版會把它當成一次性家事，只看 `date`，所以 app 每次做完都會把 `date` 改成下次的日期。
+
 資料欄位和網頁版共用，改名或刪除欄位會讓還在用網頁版的家人看不到資料。
 
 ## 測試

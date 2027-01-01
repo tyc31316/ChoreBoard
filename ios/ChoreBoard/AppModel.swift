@@ -129,7 +129,15 @@ import Observation
         var e = Entry(i.chore, id: id, date: today)
         e.early = i.early
         edit(&e, i)
-        change("「\(i.chore.title)」\(message)", [.save(e)])
+        var list = [Change.save(e)], note = ""
+        // 做完、跳過或復原都會改變下次的日期，網頁版要靠 date 才知道
+        if i.chore.rule == .interval, var b = board, var c = b.chores[i.chore.id] {
+            b.entries[id] = e
+            let due = b.due(c)
+            if let due, e.done || e.skipped { note = "，下次 \(Wording.date(due, today: today))" }
+            if c.date != due { c.date = due; list.append(.save(c)) }
+        }
+        change("「\(i.chore.title)」\(message)\(note)", list)
     }
 
     func claim(_ id: String) async {
@@ -226,6 +234,7 @@ import Observation
         } else {
             c.since = .today // 改了時間就從今天重新起算
         }
+        if c.rule == .interval { c.date = board?.due(c) }
         if c.createdAt == 0 { c.createdAt = Date().timeIntervalSince1970 * 1000 }
         change("已儲存「\(c.title)」", [.save(c)])
     }

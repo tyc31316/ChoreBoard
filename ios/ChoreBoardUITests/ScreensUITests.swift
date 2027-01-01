@@ -185,6 +185,28 @@ final class ScreensUITests: XCTestCase {
         app.segmentedControls.buttons["區域"].tap(); see("院子"); shot("29-改完區域")
     }
 
+    func testInterval() {
+        launch("-demo")
+        app.tabBars.buttons["家事"].tap(); app.buttons["加入家事"].tap(); tap("新增家事")
+        type("Plants", into: "例如：洗碗")
+        for _ in 0..<4 where !app.segmentedControls.buttons["每幾天"].isHittable { app.swipeUp() }
+        app.segmentedControls.buttons["每幾天"].tap(); see("隔 3 天再做"); shot("80-每幾天")
+        let days = app.textFields["天數"]
+        days.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        days.typeText(XCUIKeyboardKey.delete.rawValue)
+        see("請輸入 1 到 365 天"); XCTAssertFalse(app.buttons["儲存"].isEnabled)
+        days.typeText("10"); see("隔 10 天再做"); shot("81-輸入天數"); tap("儲存"); see("已儲存「Plants」")
+        app.tabBars.buttons["今天"].tap(); see("今天還剩 5 件")
+        for _ in 0..<4 where !row("Plants").isHittable { app.swipeUp() }
+        row("Plants").tap(); see("每 10 天"); shot("82-點開"); tap("完成了"); see("「Plants」完成了，下次"); shot("83-做完")
+        app.tabBars.buttons["家事"].tap()
+        for _ in 0..<5 where !row("Plants").isHittable { app.swipeUp() }
+        see("每 10 天・下次"); shot("84-家事列")
+        row("Plants").tap(); tap("編輯這件家事")
+        for _ in 0..<4 where !app.segmentedControls.buttons["每幾天"].isHittable { app.swipeUp() }
+        see("上次是"); XCTAssertFalse(text("第一次").exists); shot("85-做過之後編輯")
+    }
+
     func testRecords() {
         launch("-demo")
         app.tabBars.buttons["紀錄"].tap(); see("比件數"); shot("30-紀錄")

@@ -206,7 +206,7 @@ private struct DeferButtons: View {
     var then: () -> Void = {}
 
     var body: some View {
-        if !item.chore.isOn(model.today + 1) {
+        if model.board?.planned(item.chore, model.today + 1) == nil {
             Button("延到明天", systemImage: "moon") { then(); model.snooze(item.id) }.tint(swipe ? .indigo : nil)
         }
         Button(item.chore.rule == .once ? "跳過，不做了" : "跳過這次", systemImage: "forward.end") { then(); model.skip(item.id) }.tint(swipe ? .gray : nil)

@@ -21,6 +21,7 @@ enum Wording {
     static func schedule(_ c: Chore, today: Day) -> String {
         switch c.rule {
         case .daily: return "每天"
+        case .interval: return "每 \(c.every) 天"
         case .weekly: return "每週" + weekOrder.filter(c.days.contains).map { weekdays[$0] }.joined(separator: "、")
         case .monthly:
             if c.every == 1 { return "每月 \(c.monthDay ?? 1) 日" }
