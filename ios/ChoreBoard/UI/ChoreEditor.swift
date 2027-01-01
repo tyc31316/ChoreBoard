@@ -57,8 +57,9 @@ struct ChoreEditor: View {
             Section("大概多久") { ChipPicker(options: Category.minutes, selection: $minutes, name: Category.time) }
             Section {
                 Picker("多久做一次", selection: $rule) {
-                    Text("每天").tag(Repeat.daily); Text("每幾天").tag(Repeat.interval); Text("每週").tag(Repeat.weekly)
-                    Text("每月").tag(Repeat.monthly); Text("只有一次").tag(Repeat.once)
+                    Text("每天").tag(Repeat.daily); Text("每週").tag(Repeat.weekly)
+                    Text("每月").tag(Repeat.monthly)
+                    Text("每幾天").tag(Repeat.interval); Text("只有一次").tag(Repeat.once)
                 }
                 .pickerStyle(.segmented)
                 switch rule {

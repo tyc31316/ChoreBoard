@@ -171,6 +171,21 @@ import Observation
         change("「\(c.title)」再做一次", [.save(Entry(again: c, on: today, assignees: people))])
     }
 
+    /// 做完的一次性家事再做一次，不限當天。今天才做完的照「再做一次」排；之前做完的重新排到今天，原本的紀錄留著
+    func doAgain(_ chore: Chore, by people: [String]) {
+        refreshDay()
+        guard let b = board, let c = b.chores[chore.id], Logic.isResting(b, c, today) else { return }
+        if canRepeat(c.id) { return doAgain(c.id, by: people) }
+        change("「\(c.title)」再做一次", reopen(c, on: today, by: people))
+    }
+
+    private func reopen(_ chore: Chore, on day: Day, by people: [String]) -> [Change] {
+        var c = chore
+        c.date = day
+        let old = board?.entries[c.id].flatMap { $0.done ? [Change.save($0.archived())] : nil } ?? []
+        return old + [.save(Entry(c, id: c.id, date: today, assignees: people)), .save(c)]
+    }
+
     /// 還沒做的「再做一次」不做了
     func cancelAgain(_ id: String) {
         guard let e = board?.entries[id], e.again, !e.done else { return }
@@ -236,6 +251,10 @@ import Observation
         }
         if c.rule == .interval { c.date = board?.due(c) }
         if c.createdAt == 0 { c.createdAt = Date().timeIntervalSince1970 * 1000 }
+        // 做完的一次性家事改了日期，就是要再做一次
+        if let b = board, let old = b.chores[c.id], let day = c.date, day != old.date, old.rule == .once, Logic.isClosed(b, c) {
+            return change("已儲存「\(c.title)」", reopen(c, on: day, by: c.assignees))
+        }
         change("已儲存「\(c.title)」", [.save(c)])
     }
 

@@ -270,7 +270,7 @@ private struct FinishedSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(.systemGroupedBackground))
-        .sheet(isPresented: $repeating) { AgainSheet(board: board, finished: finished) { dismiss() } }
+        .sheet(isPresented: $repeating) { AgainSheet(board: board, title: finished.chore.title) { dismiss(); model.doAgain(finished.times[0].id, by: $0) } }
     }
 
     private var list: some View {
@@ -304,17 +304,18 @@ private struct FinishedSheet: View {
 }
 
 /// 再排一次，先選誰做
-private struct AgainSheet: View {
+struct AgainSheet: View {
     @Environment(AppModel.self) private var model
     @State private var selection: Set<String>?
     var board: Board
-    var finished: Finished
-    var then: () -> Void
+    var title: String
+    /// 選好的人
+    var onAdd: ([String]) -> Void
 
     var body: some View {
         let picked = selection ?? Set([model.me].compactMap { $0 })
-        SheetForm(title: "再做一次", confirm: "加入", onConfirm: { then(); model.doAgain(finished.times[0].id, by: board.ordered(picked)) }) {
-            Section { PeoplePicker(members: board.memberList, selection: Binding { picked } set: { selection = $0 }) } header: { Text("「\(finished.chore.title)」這次誰做") } footer: {
+        SheetForm(title: "再做一次", confirm: "加入", onConfirm: { onAdd(board.ordered(picked)) }) {
+            Section { PeoplePicker(members: board.memberList, selection: Binding { picked } set: { selection = $0 }) } header: { Text("「\(title)」這次誰做") } footer: {
                 Text("會排進今天的家事。可以選好幾位一起做，都不選就是開放認領。")
             }
         }

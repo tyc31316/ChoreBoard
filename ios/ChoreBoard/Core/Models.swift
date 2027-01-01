@@ -18,7 +18,7 @@ func orNull(_ value: Any?) -> Any { value ?? NSNull() }
 
 enum Repeat: String, CaseIterable, Identifiable {
     /// interval 是做完後隔幾天再做。網頁版不認得，會當成 once，只看 date
-    case daily, interval, weekly, monthly, once
+    case daily, weekly, monthly, interval, once
     var id: String { rawValue }
 }
 
@@ -131,6 +131,14 @@ struct Entry: Identifiable, Equatable {
 
     init(again chore: Chore, on day: Day, assignees: [String]) {
         self.init(chore, id: "\(chore.id)_\(day.key)_\(Logic.newCode())", date: day, assignees: assignees)
+    }
+
+    /// 一次性家事的紀錄只有一個 id，改天要再做時，先把做完的這筆改存成別的 id 才不會被蓋掉。
+    /// id 是固定算出來的，兩支手機同時按也只會留下一筆
+    func archived() -> Entry {
+        var e = self
+        e.id = "\(choreId)_\(date.key)_\(Int(doneAt ?? 0))"
+        return e
     }
 
     /// assignee／doneBy 只放第一位，給還沒更新的網頁版看

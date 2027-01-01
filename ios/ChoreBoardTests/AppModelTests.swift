@@ -252,6 +252,48 @@ import XCTest
         XCTAssertEqual(chore().every, 2)
     }
 
+    func testFinishedOnceCanBeDoneAgainAnyDay() {
+        let c = add(.once) { $0.date = .today - 9; $0.assignees = ["dad"] }, skipped = add(.once) { $0.date = .today }
+        func chore() -> Chore { model.board!.chores[c.id]! }
+        func listed() -> [String] { Logic.listedChores(model.board!, today).map(\.id) }
+        model.skip(skipped.id)
+        XCTAssertEqual(listed(), [c.id]) // 從沒做過就跳過的不留
+        model.doAgain(chore(), by: [me])
+        XCTAssertNil(entry(c.id)) // 還沒做完不能再做一次
+
+        // 五天前做完
+        var e = Entry(c, id: c.id, date: today - 5)
+        e.finish(by: ["dad"])
+        model.store.apply(.save(e), in: model.code!) { XCTFail("\($0)") }
+        XCTAssertEqual(listed(), [c.id])
+        XCTAssertTrue(Logic.isResting(model.board!, chore(), today))
+        model.doAgain(chore(), by: [me])
+        XCTAssertFalse(Logic.isResting(model.board!, chore(), today))
+        XCTAssertEqual(chore().date, today)
+        XCTAssertEqual(model.item(c.id)?.assignees, [me])
+        XCTAssertEqual(model.item(c.id)?.overdue, 0)
+        XCTAssertEqual(Logic.finished(model.board!, on: today - 5).map(\.people), [["dad"]]) // 以前的紀錄還在
+        model.finish(c.id)
+        XCTAssertEqual(Logic.memberCounts(model.board!, from: today - 9), ["dad": 1, me: 1])
+
+        // 今天才做完的，照原本的「再做一次」
+        model.doAgain(chore(), by: [])
+        XCTAssertEqual(Logic.todayItems(model.board!, today).filter { $0.chore.id == c.id }.map(\.nth), [1, 2])
+        model.cancelAgain(Logic.todayItems(model.board!, today).first { $0.again }!.id)
+
+        // 改日期也算再做一次；跳過了還是留著
+        var moved = chore()
+        moved.date = today + 3
+        model.save(moved)
+        XCTAssertEqual(Logic.nextDay(model.board!, chore(), today), today + 3)
+        XCTAssertEqual(Logic.memberCounts(model.board!, from: today - 9), ["dad": 1, me: 1])
+        moved.date = today
+        model.save(moved)
+        model.skip(c.id)
+        XCTAssertTrue(Logic.isResting(model.board!, chore(), today))
+        XCTAssertEqual(listed(), [c.id])
+    }
+
     func testSwitchingToInterval() {
         // 原本每天做、今天做完了，改成每 5 天：從今天算
         var c = add(.daily)

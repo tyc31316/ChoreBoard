@@ -165,7 +165,7 @@ final class ScreensUITests: XCTestCase {
         launch("-demo")
         app.tabBars.buttons["家事"].tap(); see("廚房"); shot("20-家事依區域")
         app.segmentedControls.buttons["時間"].tap(); shot("21-家事依時間")
-        app.segmentedControls.buttons["日期"].tap(); see("今天"); shot("22-家事依日期")
+        app.segmentedControls.buttons["頻率"].tap(); see("每週"); shot("22-家事依頻率")
         app.segmentedControls.buttons["區域"].tap()
         app.swipeUp(); tap("一次分類好"); see("分類家事"); shot("23-分類"); tap("儲存"); see("分類好了")
         for _ in 0..<4 { app.swipeUp() }
@@ -182,8 +182,8 @@ final class ScreensUITests: XCTestCase {
         app.buttons["加入家事"].tap(); tap("新增家事"); see("家事名稱"); tap("取消")
         // 改了區域和時間，清單要跟著換
         row("清冷氣濾網").tap(); tap("編輯這件家事"); tap("院子"); tap("30 分"); tap("儲存"); see("已儲存「清冷氣濾網」")
-        app.navigationBars.buttons.firstMatch.tap(); app.segmentedControls.buttons["日期"].tap()
-        let edited = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@", "清冷氣濾網", "院子", "30 分")).firstMatch
+        app.navigationBars.buttons.firstMatch.tap()
+        let edited = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "清冷氣濾網", "30 分")).firstMatch
         for _ in 0..<4 where !edited.exists { app.swipeUp() }
         XCTAssertTrue(edited.exists)
         app.segmentedControls.buttons["區域"].tap(); see("院子"); shot("29-改完區域")
@@ -228,6 +228,22 @@ final class ScreensUITests: XCTestCase {
             XCTAssertTrue(row(name).exists, name)
         }
         shot("87-依時間下半")
+    }
+
+    func testFinishedOnceStays() {
+        launch("-demo")
+        app.tabBars.buttons["家事"].tap(); app.buttons["加入家事"].tap(); tap("新增家事")
+        type("Shelf\n", into: "例如：洗碗")
+        for _ in 0..<4 where !app.segmentedControls.buttons["只有一次"].isHittable { app.swipeUp() }
+        app.segmentedControls.buttons["只有一次"].tap(); tap("儲存"); see("已儲存「Shelf」")
+        app.tabBars.buttons["今天"].tap()
+        for _ in 0..<4 where !row("Shelf").isHittable { app.swipeUp() }
+        row("Shelf").tap(); tap("完成了"); see("「Shelf」完成了")
+        app.tabBars.buttons["家事"].tap(); app.segmentedControls.buttons["頻率"].tap(); see("每天")
+        for _ in 0..<4 where !app.buttons["再做一次：Shelf"].isHittable { app.swipeUp() }
+        shot("88-做完的單次"); tap("再做一次：Shelf"); see("這次誰做"); tap("加入"); see("「Shelf」再做一次")
+        XCTAssertFalse(app.buttons["再做一次：Shelf"].exists); shot("89-再做之後")
+        app.tabBars.buttons["今天"].tap(); see("第 2 次")
     }
 
     func testRecords() {

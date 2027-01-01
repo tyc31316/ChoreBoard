@@ -324,13 +324,13 @@ enum Logic {
         return out
     }
 
-    /// 按頻率分區：每天、每幾天、每週、每月、每 2 個月…每一年、只有一次
+    /// 按頻率分區：每天、每週、每月、每 2 個月…每一年、每幾天、只有一次
     static func byFrequency(_ chores: [Chore]) -> [(title: String, chores: [Chore])] {
         func rank(_ c: Chore) -> Int {
-            switch c.rule { case .daily: 0; case .interval: 1; case .weekly: 2; case .monthly: 2 + c.every; case .once: 99 }
+            switch c.rule { case .daily: 0; case .weekly: 1; case .monthly: 1 + c.every; case .interval: 50; case .once: 99 }
         }
         return Dictionary(grouping: chores, by: rank).sorted { $0.key < $1.key }.map { k, list in
-            (title: k == 0 ? "每天" : k == 1 ? "每幾天" : k == 2 ? "每週" : k == 99 ? "只有一次" : everyText(k - 2), chores: list)
+            (title: k == 0 ? "每天" : k == 1 ? "每週" : k == 50 ? "每幾天" : k == 99 ? "只有一次" : everyText(k - 1), chores: list)
         }
     }
 
@@ -338,12 +338,24 @@ enum Logic {
 
     // MARK: 家事分頁
 
-    /// 做完或跳過的一次性家事不用再管
-    static func activeChores(_ b: Board) -> [Chore] {
-        b.choreList.filter { c in
-            let e = b.entries[c.id]
-            return !(c.rule == .once && (e?.done == true || e?.skipped == true))
+    /// 要列出來的家事。做完的一次性家事留著，隨時可以再做一次，排在還要做的後面；從沒做過就跳過的不用再管
+    static func listedChores(_ b: Board, _ today: Day) -> [Chore] {
+        let all = b.choreList.filter { c in
+            c.rule != .once || b.entries[c.id]?.skipped != true || b.entries.values.contains { $0.choreId == c.id && $0.done }
         }.stableSorted { $0.createdAt < $1.createdAt }
+        let resting = Set(all.filter { isResting(b, $0, today) }.map(\.id))
+        return all.filter { !resting.contains($0.id) } + all.filter { resting.contains($0.id) }
+    }
+
+    /// 一次性家事已經做完或跳過
+    static func isClosed(_ b: Board, _ c: Chore) -> Bool {
+        guard c.rule == .once, let e = b.entries[c.id] else { return false }
+        return e.done || e.skipped
+    }
+
+    /// 一次性家事做完了，今天也沒有再排
+    static func isResting(_ b: Board, _ c: Chore, _ today: Day) -> Bool {
+        isClosed(b, c) && !b.entries.values.contains { $0.choreId == c.id && $0.again && $0.date == today && !$0.done }
     }
 
     /// 下一次要做是哪天；今天還沒做完的就是今天

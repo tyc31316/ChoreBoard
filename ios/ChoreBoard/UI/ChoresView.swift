@@ -1,17 +1,19 @@
 import SwiftUI
 
-/// 家裡所有的家事，依區域、時間或下一次的日期分組
+/// 家裡所有的家事，依區域、時間或多久做一次分組
 struct ChoresView: View {
-    private enum Grouping: String, CaseIterable { case area = "區域", time = "時間", day = "日期" }
+    private enum Grouping: String, CaseIterable { case area = "區域", time = "時間", frequency = "頻率" }
     private struct Link: Hashable { var id: String }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var by = Grouping.area
     @State private var classifying = false
+    @State private var repeating: Chore?
     var board: Board
 
     var body: some View {
-        let chores = Logic.activeChores(board)
+        let chores = Logic.listedChores(board, model.today)
         NavigationStack {
             Group {
                 if chores.isEmpty {
@@ -29,6 +31,7 @@ struct ChoresView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Link.self) { ChoreLogView(board: board, id: $0.id) }
         }
+        .sheet(item: $repeating) { c in AgainSheet(board: board, title: c.title) { model.doAgain(c, by: $0) } }
         .sheet(isPresented: $classifying) { ClassifySheet(chores: chores.filter { $0.area == nil || $0.minutes == nil }) }
     }
 
@@ -42,10 +45,8 @@ struct ChoresView: View {
             case .time:
                 ForEach(Set(chores.compactMap(\.minutes)).sorted(), id: \.self) { m in group(Category.time(m), chores.filter { $0.minutes == m }) }
                 unsorted(chores.filter { $0.minutes == nil })
-            case .day:
-                let next = Dictionary(grouping: chores) { Logic.nextDay(board, $0, model.today) }
-                ForEach(next.keys.compactMap { $0 }.sorted()) { d in group(dayName(d), next[d]!) }
-                group("沒有排時間", next[nil] ?? [])
+            case .frequency:
+                ForEach(Logic.byFrequency(chores), id: \.title) { group($0.title, $0.chores) }
             }
         }
         .contentMargins(.top, 12, for: .scrollContent)
@@ -70,10 +71,32 @@ struct ChoresView: View {
         }
     }
 
-    private func row(_ c: Chore) -> some View {
+    @ViewBuilder private func row(_ c: Chore) -> some View {
+        if Logic.isResting(board, c, model.today) { restingRow(c) } else { activeRow(c) }
+    }
+
+    /// 做完的一次性家事，可以直接再做一次
+    private func restingRow(_ c: Chore) -> some View {
+        let last = Logic.choreStats(board, c.id, model.today).last
+        // 字很大時按鈕移到下面，名稱才不會被擠到斷行
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
+        return NavigationLink(value: Link(id: c.id)) {
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.title).foregroundStyle(.secondary)
+                    detailText([last.map { "\(Wording.date($0.date, today: model.today)) 做完" } ?? "", board.names(last?.doneBys ?? [])])?
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button("再做一次") { repeating = c }.buttonStyle(.bordered).accessibilityLabel("再做一次：\(c.title)")
+            }
+        }
+    }
+
+    private func activeRow(_ c: Chore) -> some View {
         let next = Logic.nextDay(board, c, model.today).map { "下次 " + dayName($0) }
         let who = board.names(c.assignees)
-        let parts = [Wording.schedule(c, today: model.today), by == .day ? c.area : c.rule == .daily || (c.rule == .monthly && c.every > 1) || c.rule == .once ? nil : next, who.isEmpty ? nil : who]
+        let parts = [Wording.schedule(c, today: model.today), c.rule == .daily || (c.rule == .monthly && c.every > 1) || c.rule == .once ? nil : next, who.isEmpty ? nil : who]
         return NavigationLink(value: Link(id: c.id)) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
